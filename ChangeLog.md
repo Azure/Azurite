@@ -10,7 +10,7 @@ General:
 
 Blob:
 
-- Accept a service SAS or user delegation SAS scoped to a blob version (signed resource `bv`), which Azurite previously refused, so a version can be read, or copied from with Copy Blob and Put Blob From URL, by a SAS URL for it. A user delegation SAS for a blob snapshot (`bs`) is also accepted now: it signs the snapshot time, which Azurite left out of the string to sign.
+- Accept a service SAS or user delegation SAS scoped to a blob version (signed resource `bv`), which Azurite previously refused, so a version can be read, or copied from with Copy Blob and Put Blob From URL, by a SAS URL for it. Such a SAS reaches only the version it names: it reads the version, its properties and its tags, sets its tier and tags, and deletes it, which takes the Delete version permission (`x`), and anything that would act on the base blob is refused with `AuthorizationResourceTypeMismatch`. A user delegation SAS for a blob snapshot (`bs`) is also accepted now: it signs the snapshot time, which Azurite left out of the string to sign.
 
 ## 2026.11 Version 3.38.0
 
