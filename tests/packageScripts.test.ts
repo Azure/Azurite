@@ -113,6 +113,7 @@ describe("Package scripts @loki", () => {
   });
 
   it("builds TypeScript before binary and audit packaging", () => {
+    assert.strictEqual(packageJson.scripts.prepack, "npm run build");
     for (const name of [
       "build:exe",
       "build:exe:audit",

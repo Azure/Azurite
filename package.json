@@ -297,6 +297,7 @@
     ]
   },
   "scripts": {
+    "prepack": "npm run build",
     "vscode:prepublish": "npm run build",
     "vscode:publish": "vsce publish",
     "vscode:pack": "vsce package",
