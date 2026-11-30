@@ -116,7 +116,8 @@ async function withTelemetryServer(
     res: import("http").ServerResponse
   ) => void,
   action: (client: AzureMonitorTelemetryClient) => Promise<void>,
-  timeoutMilliseconds?: number
+  timeoutMilliseconds?: number,
+  retryDelayMilliseconds?: number
 ): Promise<TelemetryEnvelope[][]> {
   const batches: TelemetryEnvelope[][] = [];
   const server = https.createServer(
@@ -148,7 +149,8 @@ async function withTelemetryServer(
     `InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://127.0.0.1:${port}/`,
     telemetryProcessor.createResource(),
     100,
-    timeoutMilliseconds
+    timeoutMilliseconds,
+    retryDelayMilliseconds
   );
   try {
     await action(client);
@@ -431,6 +433,32 @@ describe("AzuriteTelemetryClient", () => {
       }
     );
     assert.equal(batches.length, 4);
+  });
+
+  it("honors retry delays for full batches and new arrivals", async () => {
+    const batches = await withTelemetryServer(
+      (all, _req, res) => {
+        const statusCode = all.length === 1 ? 503 : 200;
+        res.writeHead(statusCode, { "content-type": "application/json" });
+        res.end(statusCode === 200 ? JSON.stringify({}) : undefined);
+      },
+      async client => {
+        for (let index = 0; index < 64; index++) {
+          client.trackEvent({ name: `retry-delay-${index}` });
+        }
+        await assert.rejects(client.flush(), /status 503/);
+        client.trackEvent({ name: "arrival-during-delay" });
+        await new Promise(resolve => setTimeout(resolve, 5));
+        assert.equal(
+          (client as unknown as { envelopes: unknown[] }).envelopes.length,
+          65
+        );
+        await new Promise(resolve => setTimeout(resolve, 60));
+      },
+      100,
+      50
+    );
+    assert.equal(batches.length, 3);
   });
 
   it("bounds a stalled telemetry export request", async () => {
