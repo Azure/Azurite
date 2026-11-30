@@ -80,12 +80,14 @@ export default class AzureMonitorTelemetryClient {
   private readonly envelopes: QueuedEnvelope[] = [];
   private flushTimer?: NodeJS.Timeout;
   private flushPromise?: Promise<void>;
+  private retryAt = 0;
 
   public constructor(
     connectionString: string,
     resource: TelemetryResource,
     private readonly samplingPercentage: number,
-    private readonly requestTimeoutMilliseconds = REQUEST_TIMEOUT_MILLISECONDS
+    private readonly requestTimeoutMilliseconds = REQUEST_TIMEOUT_MILLISECONDS,
+    private readonly retryDelayMilliseconds = RETRY_DELAY_MILLISECONDS
   ) {
     const settings = this.parseConnectionString(connectionString);
     this.instrumentationKey = settings["InstrumentationKey"];
@@ -146,7 +148,7 @@ export default class AzureMonitorTelemetryClient {
     this.flushPromise = this.exportBatches().finally(() => {
       this.flushPromise = undefined;
       if (this.envelopes.length > 0 && !this.flushTimer) {
-        this.scheduleFlush(RETRY_DELAY_MILLISECONDS);
+        this.scheduleFlush();
       }
     });
     return this.flushPromise;
@@ -164,6 +166,7 @@ export default class AzureMonitorTelemetryClient {
           JSON.stringify(batch.map(item => item.envelope))
         );
         if (this.requeueRejectedItems(batch, response.errors ?? []) > 0) {
+          this.retryAt = Date.now() + this.retryDelayMilliseconds;
           return;
         }
       } catch (error) {
@@ -185,6 +188,22 @@ export default class AzureMonitorTelemetryClient {
   }
 
   private scheduleFlush(delay = FLUSH_INTERVAL_MILLISECONDS): void {
+    if (this.retryAt > Date.now()) {
+      if (!this.flushTimer) {
+        this.flushTimer = setTimeout(() => {
+          this.flushTimer = undefined;
+          this.retryAt = 0;
+          void this.flush().catch(error =>
+            process.emitWarning(
+              `Failed to send Azurite telemetry: ${error.message}`
+            )
+          );
+        }, this.retryAt - Date.now());
+        this.flushTimer.unref();
+      }
+      return;
+    }
+    this.retryAt = 0;
     if (this.envelopes.length >= MAX_BATCH_LENGTH && !this.flushPromise) {
       void this.flush().catch(error =>
         process.emitWarning(`Failed to send Azurite telemetry: ${error.message}`)
@@ -231,11 +250,16 @@ export default class AzureMonitorTelemetryClient {
 
   private requeueFailedBatch(batch: QueuedEnvelope[], error: unknown): void {
     if (!(error instanceof IngestionError) || this.isRetryableStatus(error.statusCode)) {
+      let requeued = false;
       for (const item of batch) {
         if (item.attempts < MAX_RETRY_ATTEMPTS) {
           item.attempts++;
           this.requeue(item);
+          requeued = true;
         }
+      }
+      if (requeued) {
+        this.retryAt = Date.now() + this.retryDelayMilliseconds;
       }
     }
   }
