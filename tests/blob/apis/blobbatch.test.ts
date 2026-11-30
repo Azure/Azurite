@@ -21,6 +21,7 @@ type BatchRequestTransform = (contentType: string, boundary?: string) => {
   contentType: string;
   boundary?: string;
   body?: (body: string) => string;
+  url?: (url: string) => string;
 };
 
 class BatchRequestPolicyFactory {
@@ -71,6 +72,9 @@ class BatchRequestPolicy extends BaseRequestPolicy {
           "content-length",
           Buffer.byteLength(request.body).toString()
         );
+      }
+      if (transformed.url !== undefined) {
+        request.url = transformed.url(request.url);
       }
     }
 
@@ -408,6 +412,40 @@ describe("Blob batch API", () => {
     assert.equal(resp.subResponses.length, 1);
     assert.equal(resp.subResponsesSucceededCount, 0);
     assert.equal(resp.subResponsesFailedCount, 1);
+  });
+
+  it("SubmitBatch accepts a trailing slash on the container scope @loki @sql", async () => {
+    const requestPolicy = new BatchRequestPolicyFactory(
+      contentType => ({
+        contentType,
+        url: url => url.replace(
+          `/${containerName}?`,
+          `/${containerName}/?`
+        )
+      })
+    );
+    const pipeline = newPipeline(
+      new StorageSharedKeyCredential(
+        EMULATOR_ACCOUNT_NAME,
+        EMULATOR_ACCOUNT_KEY
+      ),
+      {
+        retryOptions: { maxTries: 1 },
+        keepAliveOptions: { enable: false }
+      }
+    );
+    pipeline.factories.unshift(requestPolicy);
+    const client = new BlobServiceClient(baseURL, pipeline);
+    const response = await client
+      .getContainerClient(containerName)
+      .getBlobBatchClient()
+      .deleteBlobs(
+        [blobClients[0].url],
+        (client as any).credential,
+        {}
+      );
+    assert.equal(response.subResponsesSucceededCount, 1);
+    assert.equal(await blobClients[0].exists(), false);
   });
 
   for (const traversal of ["..", "%2e%2e"]) {
