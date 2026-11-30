@@ -401,10 +401,11 @@ export class BlobBatchHandler {
 
       const requestPath = operationInfos[1].startsWith("/") ? operationInfos[1] : "/" + operationInfos[1];
 
+      const containerPrefix = subRequestPathPrefix.replace(/\/+$/, "");
       if (
-        subRequestPathPrefix &&
-        requestPath !== subRequestPathPrefix &&
-        !requestPath.startsWith(`${subRequestPathPrefix}/`)
+        containerPrefix &&
+        requestPath !== containerPrefix &&
+        !requestPath.startsWith(`${containerPrefix}/`)
       ) {
         throw new Error("Request from a different container");
       }
