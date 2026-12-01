@@ -84,6 +84,7 @@ const FLUSH_INTERVAL_MILLISECONDS = 15_000;
 const RETRY_DELAY_MILLISECONDS = 1_000;
 const REQUEST_TIMEOUT_MILLISECONDS = 15_000;
 const MAX_REDIRECTS = 3;
+const MAX_TIMER_DELAY_MILLISECONDS = 60_000;
 
 export default class AzureMonitorTelemetryClient {
   private readonly instrumentationKey: string;
@@ -158,6 +159,10 @@ export default class AzureMonitorTelemetryClient {
     if (this.flushPromise) {
       return this.flushPromise;
     }
+    if (this.retryAt > Date.now()) {
+      this.scheduleFlush();
+      return;
+    }
     if (this.envelopes.length === 0) {
       return;
     }
@@ -209,13 +214,17 @@ export default class AzureMonitorTelemetryClient {
       if (!this.flushTimer) {
         this.flushTimer = setTimeout(() => {
           this.flushTimer = undefined;
+          if (this.retryAt > Date.now()) {
+            this.scheduleFlush();
+            return;
+          }
           this.retryAt = 0;
           void this.flush().catch(error =>
             process.emitWarning(
               `Failed to send Azurite telemetry: ${error.message}`
             )
           );
-        }, this.retryAt - Date.now());
+        }, Math.min(this.retryAt - Date.now(), MAX_TIMER_DELAY_MILLISECONDS));
         this.flushTimer.unref();
       }
       return;

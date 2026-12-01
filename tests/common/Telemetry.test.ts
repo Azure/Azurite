@@ -385,8 +385,11 @@ describe("AzuriteTelemetryClient", () => {
         client.trackEvent({ name: "retry" });
         client.trackEvent({ name: "accepted" });
         await client.flush();
+        await new Promise(resolve => setTimeout(resolve, 20));
         await client.flush();
-      }
+      },
+      undefined,
+      5
     );
 
     assert.equal(batches.length, 2);
@@ -551,12 +554,51 @@ describe("AzuriteTelemetryClient", () => {
       async client => {
         client.trackEvent({ name: "retry-limit" });
         for (let attempt = 0; attempt < 5; attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 10));
           await client.flush();
         }
-      }
+      },
+      undefined,
+      5
     );
     assert.equal(batches.length, 4);
   });
+
+  for (const [header, value, wait] of [
+    ["retry-after", "1", 1_100],
+    ["x-ms-retry-after-ms", "75", 100]
+  ] as const) {
+    it(`honors ${header} before retrying`, async () => {
+      const batches = await withTelemetryServer(
+        (all, _req, res) => {
+          if (all.length === 1) {
+            res.writeHead(503, { [header]: value });
+            res.end();
+          } else {
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end(JSON.stringify({}));
+          }
+        },
+        async client => {
+          client.trackEvent({ name: "retry-after" });
+          await assert.rejects(client.flush(), /status 503/);
+          client.trackEvent({ name: "arrival-during-recovery" });
+          await client.flush();
+          await new Promise(resolve => setTimeout(resolve, 20));
+          assert.equal(
+            (client as unknown as { envelopes: unknown[] }).envelopes.length,
+            2
+          );
+          await new Promise(resolve => setTimeout(resolve, wait));
+        },
+        undefined,
+        5
+      );
+
+      assert.equal(batches.length, 2);
+      assert.equal(batches[1].length, 2);
+    });
+  }
 
   it("honors retry delays for full batches and new arrivals", async () => {
     const batches = await withTelemetryServer(
