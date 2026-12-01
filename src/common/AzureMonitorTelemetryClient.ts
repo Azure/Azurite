@@ -1,7 +1,15 @@
 import { randomBytes } from "crypto";
-import { request } from "https";
 import { gzip } from "zlib";
 import { Attributes, SpanContext } from "@opentelemetry/api";
+import {
+  createDefaultHttpClient,
+  createEmptyPipeline,
+  createHttpHeaders,
+  createPipelineRequest,
+  HttpClient,
+  Pipeline,
+  proxyPolicy
+} from "@azure/core-rest-pipeline";
 
 export interface EventTelemetry {
   name: string;
@@ -34,7 +42,7 @@ interface TelemetryEnvelope {
     baseData: {
       ver: number;
       name: string;
-      properties: Attributes;
+      properties: Record<string, string>;
       duration?: string;
       id?: string;
       responseCode?: string;
@@ -72,11 +80,14 @@ const MAX_RETRY_ATTEMPTS = 3;
 const FLUSH_INTERVAL_MILLISECONDS = 15_000;
 const RETRY_DELAY_MILLISECONDS = 1_000;
 const REQUEST_TIMEOUT_MILLISECONDS = 15_000;
+const MAX_REDIRECTS = 3;
 
 export default class AzureMonitorTelemetryClient {
   private readonly instrumentationKey: string;
-  private readonly endpoint: URL;
+  private endpoint: URL;
   private readonly resource: Attributes;
+  private readonly httpClient: HttpClient;
+  private readonly pipeline: Pipeline;
   private readonly envelopes: QueuedEnvelope[] = [];
   private flushTimer?: NodeJS.Timeout;
   private flushPromise?: Promise<void>;
@@ -97,6 +108,9 @@ export default class AzureMonitorTelemetryClient {
         "https://dc.services.visualstudio.com/"
     );
     this.resource = resource.attributes;
+    this.httpClient = createDefaultHttpClient();
+    this.pipeline = createEmptyPipeline();
+    this.pipeline.addPolicy(proxyPolicy());
   }
 
   public trackEvent(telemetry: EventTelemetry): void {
@@ -302,10 +316,20 @@ export default class AzureMonitorTelemetryClient {
         baseData: {
           ver: 2,
           name,
-          properties
+          properties: this.stringifyProperties(properties)
         }
       }
     };
+  }
+
+  private stringifyProperties(properties: Attributes): Record<string, string> {
+    const result: Record<string, string> = {};
+    for (const [name, value] of Object.entries(properties)) {
+      if (value !== undefined) {
+        result[name] = typeof value === "string" ? value : String(value);
+      }
+    }
+    return result;
   }
 
   private getOperationContext(spanContext?: SpanContext): {
@@ -345,57 +369,83 @@ export default class AzureMonitorTelemetryClient {
       gzip(payload, (error, result) => (error ? reject(error) : resolve(result)))
     );
 
-    return new Promise<IngestionResponse>((resolve, reject) => {
-      let timer: NodeJS.Timeout | undefined;
-      const req = request(
-        this.endpoint,
-        {
-          method: "POST",
-          headers: {
-            "content-encoding": "gzip",
-            "content-length": body.length,
-            "content-type": "application/json"
-          }
-        },
-        res => {
-          const chunks: Buffer[] = [];
-          res.on("data", chunk => chunks.push(chunk));
-          res.on("end", () => {
-            if (timer) clearTimeout(timer);
-            const statusCode = res.statusCode;
-            if (!statusCode || statusCode < 200 || statusCode >= 300) {
-              reject(
-                new IngestionError(
-                  `Azure Monitor ingestion failed with status ${statusCode}`,
-                  statusCode
-                )
-              );
-              return;
-            }
-            try {
-              const response = Buffer.concat(chunks).toString();
-              resolve(response ? JSON.parse(response) : {});
-            } catch (error) {
-              reject(error);
-            }
-          });
-          res.on("error", error => {
-            if (timer) clearTimeout(timer);
-            reject(error);
-          });
-        }
-      );
-      timer = setTimeout(() => {
-        req.destroy(new IngestionError("Azure Monitor ingestion timed out"));
-      }, this.requestTimeoutMilliseconds);
-      req.on("error", error => {
-        if (timer) clearTimeout(timer);
-        reject(error);
-      });
-      req.on("close", () => {
-        if (timer) clearTimeout(timer);
-      });
-      req.end(body);
+    return this.postToEndpoint(body, this.endpoint, 0);
+  }
+
+  private async postToEndpoint(
+    body: Buffer,
+    endpoint: URL,
+    redirects: number
+  ): Promise<IngestionResponse> {
+    const request = createPipelineRequest({
+      url: endpoint.toString(),
+      method: "POST",
+      headers: createHttpHeaders({
+        "content-encoding": "gzip",
+        "content-length": body.length.toString(),
+        "content-type": "application/json"
+      }),
+      body,
+      timeout: this.requestTimeoutMilliseconds,
+      disableKeepAlive: true
     });
+
+    let response;
+    try {
+      response = await this.pipeline.sendRequest(this.httpClient, request);
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") {
+        throw new IngestionError("Azure Monitor ingestion timed out");
+      }
+      throw error;
+    }
+
+    if (response.status === 307 || response.status === 308) {
+      if (redirects >= MAX_REDIRECTS) {
+        throw new IngestionError(
+          `Azure Monitor ingestion exceeded ${MAX_REDIRECTS} redirects`,
+          response.status
+        );
+      }
+      const location = response.headers.get("location");
+      if (!location) {
+        throw new IngestionError(
+          "Azure Monitor ingestion returned a redirect without a location",
+          response.status
+        );
+      }
+      let redirect: URL;
+      try {
+        redirect = new URL(location, endpoint);
+      } catch (error) {
+        throw new IngestionError(
+          `Azure Monitor ingestion returned an invalid redirect: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+          response.status
+        );
+      }
+      if (
+        redirect.protocol !== "https:" ||
+        redirect.username.length > 0 ||
+        redirect.password.length > 0
+      ) {
+        throw new IngestionError(
+          "Azure Monitor ingestion redirected to a non-HTTPS endpoint",
+          response.status
+        );
+      }
+      this.endpoint = redirect;
+      return this.postToEndpoint(body, redirect, redirects + 1);
+    }
+
+    if (response.status < 200 || response.status >= 300) {
+      throw new IngestionError(
+        `Azure Monitor ingestion failed with status ${response.status}`,
+        response.status
+      );
+    }
+
+    return response.bodyAsText ? JSON.parse(response.bodyAsText) : {};
   }
 }
