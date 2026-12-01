@@ -20,6 +20,8 @@ import { EMULATOR_ACCOUNT_KEY, EMULATOR_ACCOUNT_NAME, getTestServerBaseURL, getU
 type BatchRequestTransform = (contentType: string, boundary?: string) => {
   contentType: string;
   boundary?: string;
+  body?: (body: string) => string;
+  url?: (url: string) => string;
 };
 
 class BatchRequestPolicyFactory {
@@ -62,6 +64,17 @@ class BatchRequestPolicy extends BaseRequestPolicy {
         assert.equal(typeof request.body, "string");
         request.body = (request.body as string).replaceAll(boundary, transformed.boundary);
         request.headers.set("content-length", Buffer.byteLength(request.body).toString());
+      }
+      if (transformed.body !== undefined) {
+        assert.equal(typeof request.body, "string");
+        request.body = transformed.body(request.body as string);
+        request.headers.set(
+          "content-length",
+          Buffer.byteLength(request.body).toString()
+        );
+      }
+      if (transformed.url !== undefined) {
+        request.url = transformed.url(request.url);
       }
     }
 
@@ -400,6 +413,91 @@ describe("Blob batch API", () => {
     assert.equal(resp.subResponsesSucceededCount, 0);
     assert.equal(resp.subResponsesFailedCount, 1);
   });
+
+  it("SubmitBatch accepts a trailing slash on the container scope @loki @sql", async () => {
+    const requestPolicy = new BatchRequestPolicyFactory(
+      contentType => ({
+        contentType,
+        url: url => url.replace(
+          `/${containerName}?`,
+          `/${containerName}/?`
+        )
+      })
+    );
+    const pipeline = newPipeline(
+      new StorageSharedKeyCredential(
+        EMULATOR_ACCOUNT_NAME,
+        EMULATOR_ACCOUNT_KEY
+      ),
+      {
+        retryOptions: { maxTries: 1 },
+        keepAliveOptions: { enable: false }
+      }
+    );
+    pipeline.factories.unshift(requestPolicy);
+    const client = new BlobServiceClient(baseURL, pipeline);
+    const response = await client
+      .getContainerClient(containerName)
+      .getBlobBatchClient()
+      .deleteBlobs(
+        [blobClients[0].url],
+        (client as any).credential,
+        {}
+      );
+    assert.equal(response.subResponsesSucceededCount, 1);
+    assert.equal(await blobClients[0].exists(), false);
+  });
+
+  for (const traversal of ["..", "%2e%2e"]) {
+    it(`SubmitBatch within container scope rejects ${traversal} path traversal @loki @sql`, async () => {
+      const targetContainer = serviceClient.getContainerClient(
+        getUniqueName("targetcontainer")
+      );
+      await targetContainer.create();
+      const targetBlob = targetContainer.getBlockBlobClient(
+        blobClients[0].name
+      );
+      await targetBlob.upload(content, content.length);
+
+      try {
+        const accountSasUrl = serviceClient.generateAccountSasUrl(
+          new Date(Date.now() + 60_000),
+          AccountSASPermissions.parse("d"),
+          AccountSASResourceTypes.parse("co").toString()
+        );
+        const sasQuery = new URL(accountSasUrl).search;
+        const batchPolicy = new BatchRequestPolicyFactory(
+          contentType => ({
+            contentType,
+            body: body => body.replace(
+              `/${containerName}/`,
+              `/${containerName}/${traversal}/${targetContainer.containerName}/`
+            )
+          })
+        );
+        const pipeline = newPipeline(new AnonymousCredential(), {
+          retryOptions: { maxTries: 1 },
+          keepAliveOptions: { enable: false }
+        });
+        pipeline.factories.unshift(batchPolicy);
+        const batchClient = new ContainerClient(
+          `${containerClient.url}${sasQuery}`,
+          pipeline
+        )
+          .getBlobBatchClient();
+
+        const response = await batchClient.deleteBlobs(
+          [`${blobClients[0].url}${sasQuery}`],
+          new AnonymousCredential(),
+          {}
+        );
+        assert.equal(response.subResponsesSucceededCount, 0);
+        assert.equal(await targetBlob.exists(), true);
+      } finally {
+        await targetContainer.delete();
+      }
+    });
+  }
 
   it("SubmitBatch with SAS token - batch deleting @loki @sql", async () => {
     const tmr = new Date();

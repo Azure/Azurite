@@ -217,6 +217,15 @@ OPERATION_ACCOUNT_SAS_PERMISSIONS.set(
 );
 
 OPERATION_ACCOUNT_SAS_PERMISSIONS.set(
+  Operation.Container_SubmitBatch,
+  new OperationAccountSASPermission(
+    AccountSASService.Blob,
+    AccountSASResourceType.Any,
+    AccountSASPermission.Any
+  )
+);
+
+OPERATION_ACCOUNT_SAS_PERMISSIONS.set(
   Operation.Service_GetStatistics,
   new OperationAccountSASPermission(
     AccountSASService.Blob,
