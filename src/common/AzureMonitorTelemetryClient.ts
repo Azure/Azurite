@@ -7,6 +7,7 @@ import {
   createHttpHeaders,
   createPipelineRequest,
   HttpClient,
+  HttpHeaders,
   Pipeline,
   proxyPolicy
 } from "@azure/core-rest-pipeline";
@@ -58,6 +59,7 @@ interface QueuedEnvelope {
 }
 
 interface IngestionResponse {
+  retryAfterMilliseconds?: number;
   errors?: Array<{
     index: number;
     statusCode: number;
@@ -68,7 +70,8 @@ interface IngestionResponse {
 class IngestionError extends Error {
   public constructor(
     message: string,
-    public readonly statusCode?: number
+    public readonly statusCode?: number,
+    public readonly retryAfterMilliseconds?: number
   ) {
     super(message);
   }
@@ -180,7 +183,7 @@ export default class AzureMonitorTelemetryClient {
           JSON.stringify(batch.map(item => item.envelope))
         );
         if (this.requeueRejectedItems(batch, response.errors ?? []) > 0) {
-          this.retryAt = Date.now() + this.retryDelayMilliseconds;
+          this.deferRetry(response.retryAfterMilliseconds);
           return;
         }
       } catch (error) {
@@ -273,9 +276,19 @@ export default class AzureMonitorTelemetryClient {
         }
       }
       if (requeued) {
-        this.retryAt = Date.now() + this.retryDelayMilliseconds;
+        this.deferRetry(
+          error instanceof IngestionError
+            ? error.retryAfterMilliseconds
+            : undefined
+        );
       }
     }
+  }
+
+  private deferRetry(retryAfterMilliseconds?: number): void {
+    this.retryAt =
+      Date.now() +
+      Math.max(this.retryDelayMilliseconds, retryAfterMilliseconds ?? 0);
   }
 
   private requeue(item: QueuedEnvelope): void {
@@ -364,6 +377,33 @@ export default class AzureMonitorTelemetryClient {
       .padStart(2, "0")}.${fraction}`;
   }
 
+  private getRetryAfterMilliseconds(
+    headers: HttpHeaders
+  ): number | undefined {
+    const milliseconds = headers.get("x-ms-retry-after-ms");
+    if (milliseconds !== undefined) {
+      const value = Number(milliseconds);
+      if (Number.isFinite(value) && value >= 0) {
+        return value;
+      }
+    }
+
+    const retryAfter = headers.get("retry-after");
+    if (retryAfter === undefined) {
+      return undefined;
+    }
+
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      return seconds * 1000;
+    }
+
+    const timestamp = Date.parse(retryAfter);
+    return Number.isFinite(timestamp)
+      ? Math.max(0, timestamp - Date.now())
+      : undefined;
+  }
+
   private async post(payload: string): Promise<IngestionResponse> {
     const body = await new Promise<Buffer>((resolve, reject) =>
       gzip(payload, (error, result) => (error ? reject(error) : resolve(result)))
@@ -442,10 +482,14 @@ export default class AzureMonitorTelemetryClient {
     if (response.status < 200 || response.status >= 300) {
       throw new IngestionError(
         `Azure Monitor ingestion failed with status ${response.status}`,
-        response.status
+        response.status,
+        this.getRetryAfterMilliseconds(response.headers)
       );
     }
 
-    return response.bodyAsText ? JSON.parse(response.bodyAsText) : {};
+    return {
+      ...(response.bodyAsText ? JSON.parse(response.bodyAsText) : {}),
+      retryAfterMilliseconds: this.getRetryAfterMilliseconds(response.headers)
+    };
   }
 }
