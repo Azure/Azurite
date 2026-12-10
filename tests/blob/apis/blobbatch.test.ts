@@ -460,11 +460,12 @@ describe("Blob batch API", () => {
       await targetBlob.upload(content, content.length);
 
       try {
-        const sasUrl = await containerClient.generateSasUrl({
-          expiresOn: new Date(Date.now() + 60_000),
-          permissions: ContainerSASPermissions.parse("d")
-        });
-        const sasQuery = new URL(sasUrl).search;
+        const accountSasUrl = serviceClient.generateAccountSasUrl(
+          new Date(Date.now() + 60_000),
+          AccountSASPermissions.parse("d"),
+          AccountSASResourceTypes.parse("co").toString()
+        );
+        const sasQuery = new URL(accountSasUrl).search;
         const batchPolicy = new BatchRequestPolicyFactory(
           contentType => ({
             contentType,
@@ -479,7 +480,10 @@ describe("Blob batch API", () => {
           keepAliveOptions: { enable: false }
         });
         pipeline.factories.unshift(batchPolicy);
-        const batchClient = new ContainerClient(sasUrl, pipeline)
+        const batchClient = new ContainerClient(
+          `${containerClient.url}${sasQuery}`,
+          pipeline
+        )
           .getBlobBatchClient();
 
         const response = await batchClient.deleteBlobs(
