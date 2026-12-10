@@ -7,6 +7,7 @@
 General:
 
 - Fixed CLI version reporting in standalone executables by using bundled package metadata instead of discovering the main module at runtime.
+- Removed npm global installation warnings by bundling Sequelize (whose deprecated dottie dependency has no supported release), allowing protobufjs install scripts, and building TypeScript at pack and packaging time instead of install time.
 
 ## 2026.11 Version 3.38.0
 
