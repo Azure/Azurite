@@ -2,10 +2,12 @@ import { strict as assert } from "assert";
 import { AsyncLocalStorage } from "async_hooks";
 import { createHash } from "crypto";
 import { readFileSync } from "fs";
+import { createServer as createHttpServer } from "http";
 import * as https from "https";
-import { AddressInfo } from "net";
+import { AddressInfo, connect } from "net";
 import { hostname } from "os";
 import { join } from "path";
+import { Duplex } from "stream";
 import { gunzipSync } from "zlib";
 import {
   Context,
@@ -269,6 +271,7 @@ describe("AzuriteTelemetryClient", () => {
           id: "request-id",
           properties: {
             apiVersion: "v2026-06-06",
+            ReqNo: 2,
             "microsoft.sample_rate": 1
           } as { [key: string]: any }
         });
@@ -306,9 +309,10 @@ describe("AzuriteTelemetryClient", () => {
     assert.equal(request!.data!.baseData!.name, "B_BlockBlob_Upload");
     assert.equal(request!.data!.baseData!.id, "request-id");
     assert.equal(request!.sampleRate, 1);
-    assert.deepEqual(Object.keys(request!.data!.baseData!.properties!), [
-      "apiVersion"
-    ]);
+    assert.deepEqual(request!.data!.baseData!.properties, {
+      apiVersion: "v2026-06-06",
+      ReqNo: "2"
+    });
 
     const serialized = JSON.stringify(envelopes);
     assert.equal(serialized.includes(`"${hostname()}"`), false);
@@ -394,6 +398,125 @@ describe("AzuriteTelemetryClient", () => {
       batches[1].map(item => item.data!.baseData!.name),
       ["retry"]
     );
+  });
+
+  for (const redirectStatus of [307, 308]) {
+    it(`follows ${redirectStatus} redirects and preserves the new ingestion endpoint`, async () => {
+      const batches = await withTelemetryServer(
+        (all, req, res) => {
+          if (req.url === "/v2.1/track") {
+            res.writeHead(redirectStatus, { location: "/redirected/track" });
+            res.end();
+          } else {
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end(JSON.stringify({}));
+          }
+        },
+        async client => {
+          client.trackEvent({ name: `redirect-${redirectStatus}` });
+          await client.flush();
+          const state = client as unknown as { endpoint: URL };
+          assert.equal(state.endpoint.pathname, "/redirected/track");
+        }
+      );
+
+      assert.equal(batches.length, 2);
+      assert.deepEqual(
+        batches.map(batch => batch[0].data!.baseData!.name),
+        [`redirect-${redirectStatus}`, `redirect-${redirectStatus}`]
+      );
+    });
+  }
+
+  it("honors HTTPS_PROXY for telemetry exports", async () => {
+    let targetRequests = 0;
+    const target = https.createServer(
+      {
+        cert: readFileSync(join(__dirname, "..", "server.cert")),
+        key: readFileSync(join(__dirname, "..", "server.key"))
+      },
+      (_req, res) => {
+        targetRequests++;
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({}));
+      }
+    );
+    await new Promise<void>(resolve =>
+      target.listen(0, "127.0.0.1", resolve)
+    );
+
+    let proxyConnections = 0;
+    const proxySockets = new Set<Duplex>();
+    const proxy = createHttpServer((_req, res) => {
+      res.writeHead(405);
+      res.end();
+    });
+    proxy.on("connect", (req, clientSocket, head) => {
+      const separator = req.url!.lastIndexOf(":");
+      const upstream = connect(
+        Number(req.url!.slice(separator + 1)),
+        req.url!.slice(0, separator),
+        () => {
+          proxyConnections++;
+          clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+          if (head.length > 0) {
+            upstream.write(head);
+          }
+          upstream.pipe(clientSocket);
+          clientSocket.pipe(upstream);
+        }
+      );
+      proxySockets.add(clientSocket);
+      proxySockets.add(upstream);
+      clientSocket.on("close", () => proxySockets.delete(clientSocket));
+      upstream.on("close", () => proxySockets.delete(upstream));
+      upstream.on("error", () => clientSocket.destroy());
+      clientSocket.on("error", () => upstream.destroy());
+    });
+    await new Promise<void>(resolve =>
+      proxy.listen(0, "127.0.0.1", resolve)
+    );
+
+    const originalProxyEnvironment = {
+      HTTPS_PROXY: process.env.HTTPS_PROXY,
+      https_proxy: process.env.https_proxy,
+      NO_PROXY: process.env.NO_PROXY,
+      no_proxy: process.env.no_proxy
+    };
+    const proxyAddress = proxy.address() as AddressInfo;
+    process.env.HTTPS_PROXY =
+      `http://127.0.0.1:${proxyAddress.port}`;
+    process.env.https_proxy = process.env.HTTPS_PROXY;
+    process.env.NO_PROXY = "";
+    process.env.no_proxy = "";
+
+    try {
+      const targetAddress = target.address() as AddressInfo;
+      const client = new AzureMonitorTelemetryClient(
+        `InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://127.0.0.1:${targetAddress.port}/`,
+        telemetryProcessor.createResource(),
+        100,
+        2_000
+      );
+      client.trackEvent({ name: "proxied" });
+      await client.flush();
+    } finally {
+      for (const [name, value] of Object.entries(originalProxyEnvironment)) {
+        if (value === undefined) {
+          delete process.env[name];
+        } else {
+          process.env[name] = value;
+        }
+      }
+      for (const socket of proxySockets) {
+        socket.destroy();
+      }
+      await new Promise(resolve => proxy.close(resolve));
+      await new Promise(resolve => target.close(resolve));
+    }
+
+    assert.equal(proxyConnections, 1);
+    assert.equal(targetRequests, 1);
   });
 
   it("serializes concurrent telemetry exports", async () => {
