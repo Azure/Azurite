@@ -94,6 +94,12 @@
   "overrides": {
     "serialize-javascript": "^7.0.7"
   },
+  "allowScripts": {
+    "protobufjs@7.6.6": true
+  },
+  "bundledDependencies": [
+    "sequelize"
+  ],
   "activationEvents": [
     "onStartupFinished"
   ],
@@ -291,6 +297,7 @@
     ]
   },
   "scripts": {
+    "prepack": "npm run build",
     "vscode:prepublish": "npm run build",
     "vscode:publish": "vsce publish",
     "vscode:pack": "vsce package",
@@ -312,16 +319,15 @@
     "docker:create-manifest-latest": "cross-env-shell docker manifest create xstoreazurite.azurecr.io/public/azure-storage/azurite:latest xstoreazurite.azurecr.io/public/azure-storage/azurite:$npm_package_version-amd64 xstoreazurite.azurecr.io/public/azure-storage/azurite:$npm_package_version-arm64",
     "docker:publish-manifest-versioned": "cross-env-shell docker manifest push xstoreazurite.azurecr.io/public/azure-storage/azurite:$npm_package_version",
     "docker:publish-manifest-latest": "docker manifest push xstoreazurite.azurecr.io/public/azure-storage/azurite:latest",
-    "prepare": "npm run build",
     "build": "node ./node_modules/typescript-for-build/bin/tsc -p .",
     "build:autorest:debug": "autorest ./swagger/blob.md --typescript --typescript.debugger --use=S:/GitHub/XiaoningLiu/autorest.typescript.server",
     "build:autorest:blob": "autorest ./swagger/blob.md --typescript  --use=S:/GitHub/XiaoningLiu/autorest.typescript.server",
     "build:autorest:queue": "autorest ./swagger/queue.md --typescript  --use=S:/GitHub/XiaoningLiu/autorest.typescript.server",
     "build:autorest:table": "autorest ./swagger/table.md --typescript  --use=S:/GitHub/XiaoningLiu/autorest.typescript.server",
-    "build:exe": "node ./scripts/buildExe.js",
-    "build:exe:audit": "node ./scripts/buildExe.js --audit",
-    "build:linux": "node ./scripts/buildLinux.js",
-    "build:linux:audit": "node ./scripts/buildLinux.js --audit",
+    "build:exe": "npm run build && node ./scripts/buildExe.js",
+    "build:exe:audit": "npm run build && node ./scripts/buildExe.js --audit",
+    "build:linux": "npm run build && node ./scripts/buildLinux.js",
+    "build:linux:audit": "npm run build && node ./scripts/buildLinux.js --audit",
     "watch": "node ./node_modules/typescript-for-build/bin/tsc -watch -p ./",
     "blob": "node -r ts-node/register src/blob/main.ts",
     "queue": "node -r ts-node/register src/queue/main.ts",
