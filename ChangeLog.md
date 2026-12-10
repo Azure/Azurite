@@ -7,6 +7,7 @@
 General:
 
 - Fixed CLI version reporting in standalone executables by using bundled package metadata instead of discovering the main module at runtime.
+- Upgraded the transitive uuid dependency (via Sequelize) to uuid 11 to remove the deprecated uuid@8 installation warning.
 
 ## 2026.11 Version 3.38.0
 
