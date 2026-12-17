@@ -24,6 +24,7 @@ import {
   getUniqueName,
   sleep
 } from "../../testutils";
+import CustomHeaderPolicyFactory from "../RequestPolicy/CustomHeaderPolicyFactory";
 import QueryRequestPolicyFactory from "../RequestPolicy/QueryRequestPolicyFactory";
 import {
   assertInvalidProposedLeaseId,
@@ -1093,6 +1094,71 @@ describe("ContainerAPIs", () => {
     assert.equal(
       result._response.request.headers.get("x-ms-client-request-id"),
       result.clientRequestId
+    );
+  });
+
+  function clientWithPublicAccessHeader(name: string, value: string) {
+    const pipeline = newPipeline(
+      new StorageSharedKeyCredential(EMULATOR_ACCOUNT_NAME, EMULATOR_ACCOUNT_KEY),
+      {
+        retryOptions: { maxTries: 1 },
+        // Make sure socket is closed once the operation is done.
+        keepAliveOptions: { enable: false }
+      }
+    );
+    // Runs before the shared key policy, so the rewritten header is signed.
+    pipeline.factories.unshift(
+      new CustomHeaderPolicyFactory("x-ms-blob-public-access", value)
+    );
+    return new BlobServiceClient(baseURL, pipeline).getContainerClient(name);
+  }
+
+  function assertInvalidPublicAccess(error: any, headerValue: string) {
+    assert.deepStrictEqual(error.statusCode, 400);
+    assert.deepStrictEqual(error.code, "InvalidHeaderValue");
+    const body = error.response?.bodyAsText ?? "";
+    assert.deepStrictEqual(
+      /<HeaderName>([^<]*)</.exec(body)?.[1],
+      "x-ms-blob-public-access"
+    );
+    assert.deepStrictEqual(/<HeaderValue>([^<]*)</.exec(body)?.[1], headerValue);
+  }
+
+  it("setAccessPolicy rejects an undefined public access value and keeps the container usable @loki @sql", async () => {
+    await containerClient.setAccessPolicy("blob");
+    const blobClient = containerClient.getBlockBlobClient("blob");
+    await blobClient.upload("abc", 3);
+
+    try {
+      await clientWithPublicAccessHeader(
+        containerName,
+        "private"
+      ).setAccessPolicy("container");
+      assert.fail("Expected setAccessPolicy to fail with InvalidHeaderValue");
+    } catch (err) {
+      assertInvalidPublicAccess(err, "private");
+    }
+
+    // Nothing was stored, so the container keeps working.
+    const properties = await containerClient.getProperties();
+    assert.deepStrictEqual(properties.blobPublicAccess, "blob");
+    const download = await blobClient.downloadToBuffer();
+    assert.deepStrictEqual(download.toString(), "abc");
+  });
+
+  it("create rejects an undefined public access value @loki @sql", async () => {
+    const name = getUniqueName("container");
+    try {
+      await clientWithPublicAccessHeader(name, "private").create({
+        access: "container"
+      });
+      assert.fail("Expected create to fail with InvalidHeaderValue");
+    } catch (err) {
+      assertInvalidPublicAccess(err, "private");
+    }
+    assert.deepStrictEqual(
+      await serviceClient.getContainerClient(name).exists(),
+      false
     );
   });
 

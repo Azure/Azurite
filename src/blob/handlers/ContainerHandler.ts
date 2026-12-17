@@ -19,6 +19,7 @@ import { DEFAULT_LIST_BLOBS_MAX_RESULTS } from "../utils/constants";
 import {
   getBlobTagsCount,
   removeQuotationFromListBlobEtag,
+  validateContainerPublicAccess,
   validateProposedLeaseId
 } from "../utils/utils";
 import BaseHandler from "./BaseHandler";
@@ -65,6 +66,8 @@ export default class ContainerHandler extends BaseHandler
     const containerName = blobCtx.container!;
     const lastModified = blobCtx.startTime!;
     const etag = newEtag();
+
+    validateContainerPublicAccess(options.access, context.contextId);
 
     // Preserve metadata key case
     const metadata = convertRawHeadersToMetadata(
@@ -298,6 +301,8 @@ export default class ContainerHandler extends BaseHandler
     const blobCtx = new BlobStorageContext(context);
     const accountName = blobCtx.account!;
     const containerName = blobCtx.container!;
+
+    validateContainerPublicAccess(options.access, context.contextId);
 
     const date = blobCtx.startTime!;
     const eTag = newEtag();

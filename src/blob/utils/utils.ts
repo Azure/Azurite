@@ -1,6 +1,7 @@
 import { createHmac } from "crypto";
 import { createWriteStream, PathLike } from "fs";
 import StorageErrorFactory from "../errors/StorageErrorFactory";
+import { PublicAccessType } from "../generated/artifacts/models";
 import { HeaderConstants, USERDELEGATIONKEY_SIGNING_SEED } from "./constants";
 import { BlobTag, BlobTags } from "@azure/storage-blob";
 import { TagContent } from "../persistence/QueryInterpreter/QueryNodes/IQueryNode";
@@ -131,6 +132,28 @@ export function validateProposedLeaseId(
     throw StorageErrorFactory.getInvalidHeaderValue(contextId, {
       HeaderName: "x-ms-proposed-lease-id",
       HeaderValue: proposedLeaseId
+    });
+  }
+}
+
+/**
+ * Validates x-ms-blob-public-access for Create Container and Set Container ACL.
+ * Azure only defines "container" and "blob"; leaving the header out means no
+ * public access. Throws InvalidHeaderValue for any other value, so it is never
+ * stored on the container.
+ */
+export function validateContainerPublicAccess(
+  access: string | undefined,
+  contextId: string | undefined
+): void {
+  if (
+    access !== undefined &&
+    access !== PublicAccessType.Container &&
+    access !== PublicAccessType.Blob
+  ) {
+    throw StorageErrorFactory.getInvalidHeaderValue(contextId, {
+      HeaderName: "x-ms-blob-public-access",
+      HeaderValue: access
     });
   }
 }

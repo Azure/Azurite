@@ -8,6 +8,10 @@ General:
 
 - Fixed CLI version reporting in standalone executables by using bundled package metadata instead of discovering the main module at runtime.
 
+Blob:
+
+- Create Container and Set Container ACL now reject an `x-ms-blob-public-access` value other than `container` or `blob` with `400 InvalidHeaderValue` instead of storing it. Containers that already hold such a value are treated as having no public access, instead of failing every request with `500`. (issue #2923)
+
 ## 2026.11 Version 3.38.0
 
 General:
