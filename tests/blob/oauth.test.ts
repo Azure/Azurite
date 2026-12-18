@@ -1,6 +1,7 @@
 import { AccountSASPermissions, AccountSASResourceTypes, AccountSASServices, AnonymousCredential, BlobServiceClient, ContainerClient, ContainerSASPermissions, generateAccountSASQueryParameters, generateBlobSASQueryParameters, newPipeline, SASProtocol } from "@azure/storage-blob";
 
 import * as assert from "assert";
+import { createHmac } from "crypto";
 
 import { configLogger } from "../../src/common/Logger";
 import { computeHMACSHA256 } from "../../src/common/utils/utils";
@@ -297,6 +298,87 @@ describe("Blob OAuth Basic", () => {
     const blobClient = await containerClientWithSAS.getBlockBlobClient("test");
     const data = "Test Data";
     await blobClient.upload(data, data.length);
+    await containerClient.delete();
+  });
+
+  it(`Should reject delegation SAS signed with key derived from the former public seed @loki @sql`, async () => {
+    const token = generateJWTToken(
+      new Date("2019/01/01"),
+      new Date("2019/01/01"),
+      new Date("2100/01/01"),
+      "https://sts.windows-ppe.net/ab1f708d-50f6-404c-a006-d71b2ac7a606/",
+      "https://storage.azure.com",
+      "user_impersonation",
+      "23657296-5cd5-45b0-a809-d972a7f4dfe1",
+      "dd0d0df1-06c3-436c-8034-4b9a153097ce"
+    );
+
+    const serviceClient = new BlobServiceClient(
+      baseURL,
+      newPipeline(new SimpleTokenCredential(token), {
+        retryOptions: { maxTries: 1 },
+        // Make sure socket is closed once the operation is done.
+        keepAliveOptions: { enable: false }
+      })
+    );
+
+    const containerName: string = getUniqueName("1container-with-dash");
+    const containerClient = serviceClient.getContainerClient(containerName);
+    await containerClient.create();
+
+    const startTime = new Date();
+    startTime.setHours(startTime.getHours() - 1);
+    const expiryTime = new Date();
+    expiryTime.setDate(expiryTime.getDate() + 1);
+
+    const realKey = await serviceClient.getUserDelegationKey(startTime, expiryTime);
+    const forgedKey = {
+      ...realKey,
+      value: createHmac("sha256", "azurite-user-delegation-signing-seed-v1")
+        .update(
+          [
+            realKey.signedObjectId,
+            realKey.signedTenantId,
+            realKey.signedStartsOn.toISOString().replace(/\.\d{3}Z$/, "Z"),
+            realKey.signedExpiresOn.toISOString().replace(/\.\d{3}Z$/, "Z"),
+            "b",
+            realKey.signedVersion
+          ].join("\n"),
+          "utf8"
+        )
+        .digest("base64")
+    };
+    assert.notStrictEqual(forgedKey.value, realKey.value);
+
+    const sasExpirytime = new Date();
+    sasExpirytime.setHours(sasExpirytime.getHours() + 1);
+
+    const containerSAS = generateBlobSASQueryParameters(
+      {
+        containerName: containerName,
+        expiresOn: sasExpirytime,
+        permissions: ContainerSASPermissions.parse("racwdl"),
+      },
+      forgedKey,
+      "devstoreaccount1"
+    );
+
+    const containerClientWithSAS = new ContainerClient(
+      `${serviceClient.url}/${containerName}?${containerSAS}`,
+      newPipeline(new AnonymousCredential(), {
+        retryOptions: { maxTries: 1 },
+        keepAliveOptions: { enable: false }
+      })
+    );
+
+    let failed = false;
+    try {
+      await containerClientWithSAS.listBlobsFlat().byPage().next();
+    } catch (err) {
+      failed = true;
+      assert.deepStrictEqual((err as any).statusCode, 403);
+    }
+    assert.ok(failed);
     await containerClient.delete();
   });
 

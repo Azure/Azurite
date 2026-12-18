@@ -8,6 +8,10 @@ General:
 
 - Fixed CLI version reporting in standalone executables by using bundled package metadata instead of discovering the main module at runtime.
 
+Blob:
+
+- User delegation keys are now signed with a secret generated randomly each time Azurite starts, instead of a fixed value. User delegation keys and user delegation SAS created before a restart are no longer accepted after Azurite restarts; request a new user delegation key after each restart.
+
 ## 2026.11 Version 3.38.0
 
 General:

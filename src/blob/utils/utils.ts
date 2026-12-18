@@ -1,7 +1,7 @@
-import { createHmac } from "crypto";
+import { createHmac, randomBytes } from "crypto";
 import { createWriteStream, PathLike } from "fs";
 import StorageErrorFactory from "../errors/StorageErrorFactory";
-import { HeaderConstants, USERDELEGATIONKEY_SIGNING_SEED } from "./constants";
+import { HeaderConstants } from "./constants";
 import { BlobTag, BlobTags } from "@azure/storage-blob";
 import { TagContent } from "../persistence/QueryInterpreter/QueryNodes/IQueryNode";
 import { computeTransactionalChecksums } from "../../common/utils/utils";
@@ -422,6 +422,10 @@ export function validateContainerName(
   }
 }
 
+// Generated per Azurite process so user delegation keys cannot be derived
+// offline. Keys and SAS issued before a restart become invalid.
+const USER_DELEGATION_KEY_SIGNING_SECRET = randomBytes(32);
+
 export function getUserDelegationKeyValue(
   signedObjectid: string,
   signedTenantid: string,
@@ -438,7 +442,7 @@ export function getUserDelegationKeyValue(
     signedVersion
   ].join("\n");
 
-  return createHmac("sha256", USERDELEGATIONKEY_SIGNING_SEED).update(stringToSign, "utf8").digest("base64");
+  return createHmac("sha256", USER_DELEGATION_KEY_SIGNING_SECRET).update(stringToSign, "utf8").digest("base64");
 }
 
 export function getBlobTagsCount(
