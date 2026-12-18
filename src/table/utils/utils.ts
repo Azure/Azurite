@@ -1,4 +1,5 @@
 import { truncatedISO8061Date } from "../../common/utils/utils";
+import { IP_REGEX, NO_ACCOUNT_HOST_NAMES } from "../../common/utils/constants";
 import StorageErrorFactory from "../errors/StorageErrorFactory";
 import { TableResponseProperties } from "../generated/artifacts/models";
 import Context from "../generated/Context";
@@ -14,6 +15,15 @@ import {
   MINIMAL_METADATA_ACCEPT,
   XML_METADATA
 } from "./constants";
+
+export function isProductStyleUrl(hostname: string, disabled?: boolean): boolean {
+  return (
+    !disabled &&
+    !IP_REGEX.test(hostname) &&
+    !NO_ACCOUNT_HOST_NAMES.has(hostname.toLowerCase()) &&
+    hostname.indexOf(".") > 0
+  );
+}
 
 export function getTableOdataAnnotationsForRequest(
   account: string,

@@ -10,6 +10,7 @@ export interface ITableTestServerFactoryParams {
   skipApiVersionCheck: boolean
   https: boolean
   oauth?: string
+  disableProductStyleUrl?: boolean
 }
 
 export default class TableTestServerFactory {
@@ -41,7 +42,7 @@ export default class TableTestServerFactory {
       key,
       undefined,
       params.oauth,
-      undefined,
+      params.disableProductStyleUrl,
       inMemoryPersistence
     );
     return new TableServer(config);

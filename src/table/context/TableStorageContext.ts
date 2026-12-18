@@ -28,6 +28,14 @@ export default class TableStorageContext extends Context {
     this.context.account = account;
   }
 
+  public get disableProductStyleUrl(): boolean | undefined {
+    return this.context.disableProductStyleUrl;
+  }
+
+  public set disableProductStyleUrl(disabled: boolean | undefined) {
+    this.context.disableProductStyleUrl = disabled;
+  }
+
   public get tableName(): string | undefined {
     return this.context.tableName;
   }
