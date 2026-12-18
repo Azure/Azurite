@@ -37,6 +37,22 @@ describe("batch deserialization unit tests, these are not the API integration te
     assert.ok(operations[0].uri?.includes("%28"));
   });
 
+  it("deserializes batch writes to table URLs with a trailing slash", () => {
+    for (const base of ["http://127.0.0.1:11002/devstoreaccount1/", "http://testaccount.table.tibp.int:10002/"]) {
+      for (const suffix of ["/", "/?timeout=30"]) {
+        const request = SerializationRequestMockStrings.Sample3InsertsUsingSDK
+          .replaceAll("http://127.0.0.1:11002/devstoreaccount1/", base)
+          .replaceAll("table160837408807101776 HTTP/1.1", `table160837408807101776${suffix} HTTP/1.1`);
+        const operations = new TableBatchSerialization().deserializeBatchRequest(request);
+        assert.deepStrictEqual(operations.map((operation) => operation.path), [
+          "table160837408807101776",
+          "table160837408807101776",
+          "table160837408807101776"
+        ]);
+      }
+    }
+  });
+
   it("handles secondary account paths and rejects partial table names", () => {
     const serializer = new BatchSerialization();
     assert.strictEqual(
@@ -45,6 +61,10 @@ describe("batch deserialization unit tests, these are not the API integration te
     );
     assert.strictEqual(
       serializer.extractPath("http://testaccount.table.tibp.int:10002/Foo-Bar"),
+      null
+    );
+    assert.strictEqual(
+      serializer.extractPath("http://127.0.0.1:10002/devstoreaccount1/Foo/extra"),
       null
     );
   });
