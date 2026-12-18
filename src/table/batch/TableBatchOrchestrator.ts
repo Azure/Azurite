@@ -3,7 +3,7 @@ import BatchTableInsertEntityOptionalParams from "./BatchTableInsertEntityOption
 import TableStorageContext from "../context/TableStorageContext";
 import Context from "../generated/Context";
 import TableHandler from "../handlers/TableHandler";
-import { TableBatchSerialization } from "./TableBatchSerialization";
+import { InvalidBatchPathError, TableBatchSerialization } from "./TableBatchSerialization";
 import BatchTableDeleteEntityOptionalParams from "./BatchTableDeleteEntityOptionalParams";
 import BatchTableUpdateEntityOptionalParams from "./BatchTableUpdateEntityOptionalParams";
 import BatchTableMergeEntityOptionalParams from "./BatchTableMergeEntityOptionalParams";
@@ -60,11 +60,18 @@ export default class TableBatchOrchestrator {
   public async processBatchRequestAndSerializeResponse(
     batchRequestBody: string
   ): Promise<string> {
-    const batchOperations =
-      this.serialization.deserializeBatchRequest(
+    let batchOperations;
+    try {
+      batchOperations = this.serialization.deserializeBatchRequest(
         batchRequestBody,
         this.context.disableProductStyleUrl
       );
+    } catch (error) {
+      if (error instanceof InvalidBatchPathError) {
+        throw StorageErrorFactory.getInvalidInput(this.context);
+      }
+      throw error;
+    }
     if (batchOperations.length > 100) {
       this.wasError = true;
       this.errorResponse = this.serialization.serializeGeneralRequestError(

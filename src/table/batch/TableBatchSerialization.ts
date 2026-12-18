@@ -12,6 +12,8 @@ import TableBatchUtils from "./TableBatchUtils";
 import StorageError from "../errors/StorageError";
 import { truncatedISO8061Date } from "../../common/utils/utils";
 
+export class InvalidBatchPathError extends Error {}
+
 /**
  * The semantics for entity group transactions are defined by the OData Protocol Specification.
  * https://www.odata.org/
@@ -78,7 +80,7 @@ export class TableBatchSerialization extends BatchSerialization {
         // extract the request path
         const path = this.extractPath(fullRequestURI[1], disableProductStyleUrl);
         if (path === null || path.length < 2) {
-          throw new Error(
+          throw new InvalidBatchPathError(
             `Couldn't extract path from URL in sub-Request:\n ${subRequest}`
           );
         }

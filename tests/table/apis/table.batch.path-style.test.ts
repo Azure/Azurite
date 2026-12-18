@@ -65,4 +65,35 @@ describe("table batch requests with product-style URLs disabled", () => {
     });
     assert.strictEqual(entity.status, 200);
   });
+
+  it("rejects an invalid batch table path as a client error, @loki", async () => {
+    const body = [
+      "--batch_test",
+      "Content-Type: multipart/mixed; boundary=changeset_test",
+      "",
+      "--changeset_test",
+      "Content-Type: application/http",
+      "Content-Transfer-Encoding: binary",
+      "",
+      "POST http://custom.example:11002/devstoreaccount1/Foo-Bar HTTP/1.1",
+      "Content-Type: application/json",
+      "",
+      JSON.stringify({ PartitionKey: "p", RowKey: "r" }),
+      "--changeset_test--",
+      "--batch_test--",
+      ""
+    ].join("\r\n");
+    await assert.rejects(
+      postToAzurite("$batch", body, {
+        host: "custom.example:11002",
+        "Content-Type": "multipart/mixed; boundary=batch_test",
+        Accept: "application/json;odata=nometadata"
+      }),
+      (error: any) => {
+        assert.strictEqual(error.response.status, 400);
+        assert.strictEqual(error.response.data["odata.error"].code, "InvalidInput");
+        return true;
+      }
+    );
+  });
 });
