@@ -2,8 +2,6 @@ import { NextFunction, Request, RequestHandler, Response } from "express";
 import { randomUUID as uuid } from "crypto";
 
 import logger from "../../common/Logger";
-import { IP_REGEX } from "../../common/utils/constants";
-import { NO_ACCOUNT_HOST_NAMES } from "../../common/utils/constants";
 import TableStorageContext from "../context/TableStorageContext";
 import {
   DEFAULT_TABLE_CONTEXT_PATH,
@@ -12,7 +10,7 @@ import {
   VERSION,
   SECONDARY_SUFFIX
 } from "../utils/constants";
-import { checkApiVersion, validateTableName } from "../utils/utils";
+import { checkApiVersion, isProductStyleUrl, validateTableName } from "../utils/utils";
 
 export default function createTableStorageContextMiddleware(
   skipApiVersionCheck?: boolean,
@@ -55,6 +53,7 @@ export function tableStorageContextMiddleware(
   );
 
   tableContext.accept = req.headers.accept;
+  tableContext.disableProductStyleUrl = disableProductStyleUrl;
   tableContext.startTime = new Date();
   tableContext.xMsRequestID = requestID;
 
@@ -222,17 +221,10 @@ export function extractStoragePartsFromPath(
   const parts = normalizedPath.split("/");
 
   let urlPartIndex = 0;
-  const isIPAddress = IP_REGEX.test(hostname);
-  const isNoAccountHostName = NO_ACCOUNT_HOST_NAMES.has(hostname.toLowerCase());
   const firstDotIndex = hostname.indexOf(".");
   // If hostname is not an IP address or a known host name, and has a dot inside,
   // we assume user wants to access emulator with a production-like URL.
-  if (
-    !disableProductStyleUrl &&
-    !isIPAddress &&
-    !isNoAccountHostName &&
-    firstDotIndex > 0
-  ) {
+  if (isProductStyleUrl(hostname, disableProductStyleUrl)) {
     account = hostname.substring(0, firstDotIndex);
   } else {
     account = parts[urlPartIndex++];

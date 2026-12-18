@@ -1,4 +1,5 @@
 import { StorageError } from "../../blob/generated/artifacts/mappers";
+import { isProductStyleUrl } from "../utils/utils";
 
 /**
  * Base Batch serialization class.
@@ -73,8 +74,20 @@ export class BatchSerialization {
    * @param uriString
    * @returns just the path
    */
-  public extractPath(uriString: string) {
+  public extractPath(uriString: string, disableProductStyleUrl?: boolean) {
     const path = uriString.match(/^https?:\/\/[^/]+(\/.*)/);
-    return path === null ? null : path[1].match(/^\/(?:\w+(?:-secondary)?\/)?(\w+)(?=[(?]|%28|\/(?=\?|$)|$)/i);
+    if (path === null) {
+      return null;
+    }
+    let hostname: string;
+    try {
+      hostname = new URL(uriString).hostname;
+    } catch {
+      return null;
+    }
+    const tablePath = isProductStyleUrl(hostname, disableProductStyleUrl)
+      ? /^\/(\w+)(?=[(?]|%28|\/(?=\?|$)|$)/i
+      : /^\/\w+(?:-secondary)?\/(\w+)(?=[(?]|%28|\/(?=\?|$)|$)/i;
+    return path[1].match(tablePath);
   }
 }

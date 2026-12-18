@@ -69,6 +69,39 @@ describe("batch deserialization unit tests, these are not the API integration te
     );
   });
 
+  it("rejects account-only batch URLs in path-style mode", () => {
+    const serializer = new BatchSerialization();
+    for (const url of [
+      "http://127.0.0.1:10002/devstoreaccount1/",
+      "http://localhost:10002/devstoreaccount1?timeout=30",
+      "http://host.docker.internal:10002/devstoreaccount1/"
+    ]) {
+      assert.strictEqual(serializer.extractPath(url), null);
+    }
+    assert.strictEqual(
+      serializer.extractPath("http://custom.example:10002/devstoreaccount1/", true),
+      null
+    );
+  });
+
+  it("uses the configured URL mode for batch operations", () => {
+    const request = SerializationRequestMockStrings.Sample1QueryUsingSDK.replace(
+      "http://127.0.0.1:11002/devstoreaccount1/",
+      "http://custom.example:10002/devstoreaccount1/"
+    );
+    const operations = new TableBatchSerialization().deserializeBatchRequest(request, true);
+    assert.strictEqual(operations[0].path, "table160837567141205013");
+    const accountOnly = request.replace(
+      /devstoreaccount1\/table160837567141205013\([^ ]+\)/,
+      "devstoreaccount1/"
+    );
+    assert.throws(() => new TableBatchSerialization().deserializeBatchRequest(accountOnly, true));
+    assert.strictEqual(
+      new BatchSerialization().extractPath("http://testaccount.table.tibp.int:10002/Foo/")?.[1],
+      "Foo"
+    );
+  });
+
   it("deserializes, mock table batch request containing 3 insert requests correctly", (done) => {
     const requestString =
       SerializationRequestMockStrings.Sample3InsertsUsingSDK;

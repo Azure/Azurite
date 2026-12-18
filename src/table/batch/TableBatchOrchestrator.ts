@@ -61,7 +61,10 @@ export default class TableBatchOrchestrator {
     batchRequestBody: string
   ): Promise<string> {
     const batchOperations =
-      this.serialization.deserializeBatchRequest(batchRequestBody);
+      this.serialization.deserializeBatchRequest(
+        batchRequestBody,
+        this.context.disableProductStyleUrl
+      );
     if (batchOperations.length > 100) {
       this.wasError = true;
       this.errorResponse = this.serialization.serializeGeneralRequestError(
