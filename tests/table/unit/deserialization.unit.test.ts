@@ -28,6 +28,15 @@ describe("batch deserialization unit tests, these are not the API integration te
     ]);
   });
 
+  it("deserializes a batch URL with an encoded entity selector", () => {
+    const request = SerializationRequestMockStrings.Sample1QueryUsingSDK
+      .replace("(", "%28")
+      .replace(")", "%29");
+    const operations = new TableBatchSerialization().deserializeBatchRequest(request);
+    assert.strictEqual(operations[0].path, "table160837567141205013");
+    assert.ok(operations[0].uri?.includes("%28"));
+  });
+
   it("handles secondary account paths and rejects partial table names", () => {
     const serializer = new BatchSerialization();
     assert.strictEqual(

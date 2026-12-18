@@ -75,6 +75,6 @@ export class BatchSerialization {
    */
   public extractPath(uriString: string) {
     const path = uriString.match(/^https?:\/\/[^/]+(\/.*)/);
-    return path === null ? null : path[1].match(/^\/(?:\w+(?:-secondary)?\/)?(\w+)(?=[(?]|$)/);
+    return path === null ? null : path[1].match(/^\/(?:\w+(?:-secondary)?\/)?(\w+)(?=[(?]|%28|$)/i);
   }
 }
