@@ -6,6 +6,40 @@ import { TableBatchSerialization } from "../../../src/table/batch/TableBatchSeri
 import SerializationRequestMockStrings from "./mock.request.serialization.strings";
 
 describe("batch deserialization unit tests, these are not the API integration tests:", () => {
+  it("deserializes a production-style batch URL", () => {
+    const request = SerializationRequestMockStrings.Sample1QueryUsingSDK.replace(
+      "http://127.0.0.1:11002/devstoreaccount1/",
+      "http://testaccount.table.tibp.int:10002/"
+    ).replace("part1", "part/one");
+    const operations = new TableBatchSerialization().deserializeBatchRequest(request);
+    assert.strictEqual(operations[0].path, "table160837567141205013");
+    assert.ok(operations[0].uri?.startsWith("http://testaccount.table.tibp.int:10002/"));
+  });
+
+  it("deserializes production-style batch writes", () => {
+    const request = SerializationRequestMockStrings.SampleInsertThenMergeUsingSDK.replaceAll(
+      "http://127.0.0.1:11002/devstoreaccount1/",
+      "http://testaccount.table.tibp.int:10002/"
+    );
+    const operations = new TableBatchSerialization().deserializeBatchRequest(request);
+    assert.deepStrictEqual(operations.map((operation) => operation.path), [
+      "table160837770303307822",
+      "table160837770303307822"
+    ]);
+  });
+
+  it("handles secondary account paths and rejects partial table names", () => {
+    const serializer = new BatchSerialization();
+    assert.strictEqual(
+      serializer.extractPath("http://127.0.0.1:10002/devstoreaccount1-secondary/Foo")?.[1],
+      "Foo"
+    );
+    assert.strictEqual(
+      serializer.extractPath("http://testaccount.table.tibp.int:10002/Foo-Bar"),
+      null
+    );
+  });
+
   it("deserializes, mock table batch request containing 3 insert requests correctly", (done) => {
     const requestString =
       SerializationRequestMockStrings.Sample3InsertsUsingSDK;
