@@ -84,6 +84,18 @@ describe("batch deserialization unit tests, these are not the API integration te
     );
   });
 
+  it("does not treat a query or fragment as a table path", () => {
+    const serializer = new BatchSerialization();
+    for (const url of [
+      "http://testaccount.table.tibp.int:10002?redirect=/Foo",
+      "http://testaccount.table.tibp.int:10002#redirect=/Foo",
+      "http://127.0.0.1:10002?redirect=/devstoreaccount1/Foo",
+      "http://127.0.0.1:10002#redirect=/devstoreaccount1/Foo"
+    ]) {
+      assert.strictEqual(serializer.extractPath(url), null);
+    }
+  });
+
   it("uses the configured URL mode for batch operations", () => {
     const request = SerializationRequestMockStrings.Sample1QueryUsingSDK.replace(
       "http://127.0.0.1:11002/devstoreaccount1/",
