@@ -110,9 +110,14 @@ export default class PublicAccessAuthenticator implements IAuthenticator {
         return true;
       }
     } else {
-      throw Error(
-        `PublicAccessAuthenticator:validate() Unsupported containerPublicAccessType ${containerPublicAccessType}`
+      // Older Azurite versions stored any x-ms-blob-public-access value. Treat an
+      // unknown stored value as no public access so the request goes on to the
+      // other authenticators, instead of failing every request on the container.
+      this.logger.warn(
+        `PublicAccessAuthenticator:validate() Unsupported containerPublicAccessType ${containerPublicAccessType} for container ${containerName}. Treating it as no public access.`,
+        context.contextId
       );
+      return undefined;
     }
 
     this.logger.debug(
