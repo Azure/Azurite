@@ -7,6 +7,7 @@
 General:
 
 - Fixed CLI version reporting in standalone executables by using bundled package metadata instead of discovering the main module at runtime.
+- Fixed the periodic extent garbage collection blocking all requests for a long time with `--inMemoryPersistence` after many extents had been deleted. The extent metadata is now removed from the in-memory Loki store in one batch instead of one extent at a time. (issue #2914)
 
 ## 2026.11 Version 3.38.0
 
