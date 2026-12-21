@@ -875,7 +875,10 @@ export default class BlockBlobHandler
         options.listType.toLowerCase() ===
         Models.BlockListType.Uncommitted.toLowerCase())
     ) {
-      response.uncommittedBlocks = res.uncommittedBlocks;
+      // Get Block List returns pending IDs alphabetically, independent of staging order.
+      response.uncommittedBlocks = res.uncommittedBlocks.sort((a, b) =>
+        a.name < b.name ? -1 : a.name > b.name ? 1 : 0
+      );
     }
     if (
       options.listType === undefined ||

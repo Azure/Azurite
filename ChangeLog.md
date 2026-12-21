@@ -8,6 +8,10 @@ General:
 
 - Fixed CLI version reporting in standalone executables by using bundled package metadata instead of discovering the main module at runtime.
 
+Blob:
+
+- Fixed Get Block List returning uncommitted blocks in staging order instead of alphabetical order after retries or out-of-order uploads. (issue #2948)
+
 ## 2026.11 Version 3.38.0
 
 General:

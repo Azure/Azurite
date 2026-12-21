@@ -423,6 +423,38 @@ describe("BlockBlobAPIs", () => {
     );
   });
 
+  it("getBlockList sorts pending blocks after a retry and preserves commit order @loki @sql", async () => {
+    const first = base64encode("001");
+    const second = base64encode("002");
+    const third = base64encode("003");
+    await blockBlobClient.stageBlock(second, "B", 1);
+    await blockBlobClient.stageBlock(first, "A", 1);
+    await blockBlobClient.commitBlockList([second, first]);
+
+    await blockBlobClient.stageBlock(third, "C", 1);
+    await blockBlobClient.stageBlock(first, "A", 1);
+    await blockBlobClient.stageBlock(second, "B", 1);
+    await blockBlobClient.stageBlock(first, "AA", 2);
+
+    for (const type of ["uncommitted", "all"] as const) {
+      const result = await blockBlobClient.getBlockList(type);
+      assert.deepStrictEqual(
+        result.uncommittedBlocks!.map((block) => [block.name, block.size]),
+        [
+          [first, 2],
+          [second, 1],
+          [third, 1]
+        ]
+      );
+      if (type === "all") {
+        assert.deepStrictEqual(
+          result.committedBlocks!.map((block) => block.name),
+          [second, first]
+        );
+      }
+    }
+  });
+
   it("stageBlockFromURL @loki @sql", async () => {
     const content = "HelloWorldFromSourceBlob";
     const sourceClient = containerClient.getBlockBlobClient(
