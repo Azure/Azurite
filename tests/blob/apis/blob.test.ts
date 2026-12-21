@@ -1317,6 +1317,27 @@ describe("BlobAPIs", () => {
     );
   });
 
+  it("copy blob over existing block blob without tier keeps destination tier @loki @sql", async () => {
+    const sourceBlobClient = containerClient.getBlockBlobClient(
+      getUniqueName("sourceblob")
+    );
+    await sourceBlobClient.upload("source", 6);
+
+    await blockBlobClient.setAccessTier("Cool");
+    let properties = await blockBlobClient.getProperties();
+    assert.equal(properties.accessTier!.toLowerCase(), "cool");
+    assert.equal(false, properties.accessTierInferred);
+
+    const poller = await blockBlobClient.beginCopyFromURL(
+      sourceBlobClient.url
+    );
+    await poller.pollUntilDone();
+
+    properties = await blockBlobClient.getProperties();
+    assert.equal(properties.accessTier!.toLowerCase(), "cool");
+    assert.equal(false, properties.accessTierInferred);
+  });
+
   it("setTier set default to cold @loki @sql", async () => {
     // Created Blob should have accessTierInferred as true in Get/list
     let properties = await blockBlobClient.getProperties();

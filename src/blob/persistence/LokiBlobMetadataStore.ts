@@ -2420,6 +2420,20 @@ export default class LokiBlobMetadataStore
           HeaderValue: `${tier}`
         });
       }
+      copiedBlob.properties.accessTierInferred = false;
+      copiedBlob.properties.accessTierChangeTime = context.startTime;
+    } else if (
+      copiedBlob.properties.blobType === Models.BlobType.BlockBlob &&
+      destBlob !== undefined &&
+      destBlob.properties.blobType === Models.BlobType.BlockBlob
+    ) {
+      // Copy Blob without x-ms-access-tier keeps the destination tier
+      // instead of inheriting the source tier (issue #2901).
+      copiedBlob.properties.accessTier = destBlob.properties.accessTier;
+      copiedBlob.properties.accessTierInferred =
+        destBlob.properties.accessTierInferred;
+      copiedBlob.properties.accessTierChangeTime =
+        destBlob.properties.accessTierChangeTime;
     }
 
     if (
@@ -2626,6 +2640,20 @@ export default class LokiBlobMetadataStore
           HeaderValue: `${tier}`
         });
       }
+      copiedBlob.properties.accessTierInferred = false;
+      copiedBlob.properties.accessTierChangeTime = context.startTime;
+    } else if (
+      copiedBlob.properties.blobType === Models.BlobType.BlockBlob &&
+      destBlob !== undefined &&
+      destBlob.properties.blobType === Models.BlobType.BlockBlob
+    ) {
+      // Copy Blob without x-ms-access-tier keeps the destination tier
+      // instead of inheriting the source tier (issue #2901).
+      copiedBlob.properties.accessTier = destBlob.properties.accessTier;
+      copiedBlob.properties.accessTierInferred =
+        destBlob.properties.accessTierInferred;
+      copiedBlob.properties.accessTierChangeTime =
+        destBlob.properties.accessTierChangeTime;
     }
 
     if (

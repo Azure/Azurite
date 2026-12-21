@@ -4,6 +4,10 @@
 
 ## Upcoming Release
 
+Blob:
+
+- Fixed Copy Blob (and Copy Blob From URL) overwriting a block blob without `x-ms-access-tier` replacing the destination access tier with the source tier; the destination tier is now preserved. (issue #2901)
+
 General:
 
 - Fixed CLI version reporting in standalone executables by using bundled package metadata instead of discovering the main module at runtime.
