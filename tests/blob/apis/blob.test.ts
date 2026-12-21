@@ -1339,6 +1339,36 @@ describe("BlobAPIs", () => {
     assert.equal(false, properties.accessTierInferred);
   });
 
+  it("copy blob over existing block blob with explicit tier uses requested tier @loki @sql", async () => {
+    const sourceBlobClient = containerClient.getBlockBlobClient(
+      getUniqueName("sourceblob")
+    );
+    await sourceBlobClient.upload("source", 6);
+
+    await blockBlobClient.setAccessTier("Cool");
+    const before = await blockBlobClient.getProperties();
+    assert.equal(before.accessTier!.toLowerCase(), "cool");
+    assert.ok(before.accessTierChangedOn);
+
+    // Ensure the copy time is strictly later than the previous tier change.
+    await sleep(1100);
+
+    const poller = await blockBlobClient.beginCopyFromURL(
+      sourceBlobClient.url,
+      { tier: "Hot" }
+    );
+    await poller.pollUntilDone();
+
+    const after = await blockBlobClient.getProperties();
+    assert.equal(after.accessTier!.toLowerCase(), "hot");
+    assert.equal(false, after.accessTierInferred);
+    assert.ok(after.accessTierChangedOn);
+    assert.ok(
+      after.accessTierChangedOn!.getTime() >
+        before.accessTierChangedOn!.getTime()
+    );
+  });
+
   it("synchronized copy blob over existing block blob without tier keeps destination tier @loki", async () => {
     const sourceBlobClient = containerClient.getBlockBlobClient(
       getUniqueName("sourceblob")
