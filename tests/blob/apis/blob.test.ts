@@ -22,6 +22,7 @@ import BlobHandler from "../../../src/blob/handlers/BlobHandler";
 import { configLogger } from "../../../src/common/Logger";
 import BlobTestServerFactory from "../../BlobTestServerFactory";
 import {
+  base64encode,
   bodyToString,
   EMULATOR_ACCOUNT_KEY,
   EMULATOR_ACCOUNT_NAME,
@@ -1315,6 +1316,165 @@ describe("BlobAPIs", () => {
       undefined,
       (await listResult).segment.blobItems[0].properties.accessTierInferred
     );
+  });
+
+  it("copy blob over existing block blob without tier keeps destination tier @loki @sql", async () => {
+    const sourceBlobClient = containerClient.getBlockBlobClient(
+      getUniqueName("sourceblob")
+    );
+    await sourceBlobClient.upload("source", 6);
+
+    await blockBlobClient.setAccessTier("Cool");
+    let properties = await blockBlobClient.getProperties();
+    assert.equal(properties.accessTier!.toLowerCase(), "cool");
+    assert.equal(false, properties.accessTierInferred);
+
+    const poller = await blockBlobClient.beginCopyFromURL(
+      sourceBlobClient.url
+    );
+    await poller.pollUntilDone();
+
+    properties = await blockBlobClient.getProperties();
+    assert.equal(properties.accessTier!.toLowerCase(), "cool");
+    assert.equal(false, properties.accessTierInferred);
+  });
+
+  it("copy blob over existing block blob with explicit tier uses requested tier @loki @sql", async () => {
+    const sourceBlobClient = containerClient.getBlockBlobClient(
+      getUniqueName("sourceblob")
+    );
+    await sourceBlobClient.upload("source", 6);
+
+    await blockBlobClient.setAccessTier("Cool");
+    const before = await blockBlobClient.getProperties();
+    assert.equal(before.accessTier!.toLowerCase(), "cool");
+    assert.ok(before.accessTierChangedOn);
+
+    // Ensure the copy time is strictly later than the previous tier change.
+    await sleep(1100);
+
+    const poller = await blockBlobClient.beginCopyFromURL(
+      sourceBlobClient.url,
+      { tier: "Hot" }
+    );
+    await poller.pollUntilDone();
+
+    const after = await blockBlobClient.getProperties();
+    assert.equal(after.accessTier!.toLowerCase(), "hot");
+    assert.equal(false, after.accessTierInferred);
+    assert.ok(after.accessTierChangedOn);
+    assert.ok(
+      after.accessTierChangedOn!.getTime() >
+        before.accessTierChangedOn!.getTime()
+    );
+  });
+
+  it("synchronized copy blob over existing block blob without tier keeps destination tier @loki", async () => {
+    const sourceBlobClient = containerClient.getBlockBlobClient(
+      getUniqueName("sourceblob")
+    );
+    await sourceBlobClient.upload("source", 6);
+    const sourceUrl = await sourceBlobClient.generateSasUrl({
+      permissions: BlobSASPermissions.parse("r"),
+      expiresOn: new Date(Date.now() + 60 * 60 * 1000)
+    });
+
+    await blockBlobClient.setAccessTier("Cool");
+    const before = await blockBlobClient.getProperties();
+    assert.equal(before.accessTier!.toLowerCase(), "cool");
+    assert.equal(false, before.accessTierInferred);
+
+    await blockBlobClient.syncCopyFromURL(sourceUrl);
+
+    const after = await blockBlobClient.getProperties();
+    assert.equal(after.accessTier!.toLowerCase(), "cool");
+    assert.equal(false, after.accessTierInferred);
+    assert.deepStrictEqual(
+      after.accessTierChangedOn,
+      before.accessTierChangedOn
+    );
+  });
+
+  it("synchronized copy blob over existing block blob with explicit tier uses requested tier @loki", async () => {
+    const sourceBlobClient = containerClient.getBlockBlobClient(
+      getUniqueName("sourceblob")
+    );
+    await sourceBlobClient.upload("source", 6);
+    const sourceUrl = await sourceBlobClient.generateSasUrl({
+      permissions: BlobSASPermissions.parse("r"),
+      expiresOn: new Date(Date.now() + 60 * 60 * 1000)
+    });
+
+    await blockBlobClient.setAccessTier("Cool");
+    const before = await blockBlobClient.getProperties();
+    assert.equal(before.accessTier!.toLowerCase(), "cool");
+    assert.ok(before.accessTierChangedOn);
+
+    // Ensure the copy time is strictly later than the previous tier change.
+    await sleep(1100);
+
+    await blockBlobClient.syncCopyFromURL(sourceUrl, { tier: "Hot" });
+
+    const after = await blockBlobClient.getProperties();
+    assert.equal(after.accessTier!.toLowerCase(), "hot");
+    assert.equal(false, after.accessTierInferred);
+    assert.ok(after.accessTierChangedOn);
+    assert.ok(
+      after.accessTierChangedOn!.getTime() >
+        before.accessTierChangedOn!.getTime()
+    );
+  });
+
+  it("copy blob over staged-only destination keeps source tier @loki @sql", async () => {
+    const sourceBlobClient = containerClient.getBlockBlobClient(
+      getUniqueName("sourceblob")
+    );
+    await sourceBlobClient.upload("source", 6);
+    const sourceProperties = await sourceBlobClient.getProperties();
+    assert.equal(true, sourceProperties.accessTierInferred);
+
+    const destBlobClient = containerClient.getBlockBlobClient(
+      getUniqueName("destblob")
+    );
+    await destBlobClient.stageBlock(base64encode("1"), "a", 1);
+
+    const poller = await destBlobClient.beginCopyFromURL(
+      sourceBlobClient.url
+    );
+    await poller.pollUntilDone();
+
+    const properties = await destBlobClient.getProperties();
+    assert.equal(
+      properties.accessTier!.toLowerCase(),
+      sourceProperties.accessTier!.toLowerCase()
+    );
+    assert.equal(true, properties.accessTierInferred);
+  });
+
+  it("synchronized copy blob over staged-only destination keeps source tier @loki", async () => {
+    const sourceBlobClient = containerClient.getBlockBlobClient(
+      getUniqueName("sourceblob")
+    );
+    await sourceBlobClient.upload("source", 6);
+    const sourceUrl = await sourceBlobClient.generateSasUrl({
+      permissions: BlobSASPermissions.parse("r"),
+      expiresOn: new Date(Date.now() + 60 * 60 * 1000)
+    });
+    const sourceProperties = await sourceBlobClient.getProperties();
+
+    const destBlobClient = containerClient.getBlockBlobClient(
+      getUniqueName("destblob")
+    );
+    await destBlobClient.stageBlock(base64encode("1"), "a", 1);
+
+    await destBlobClient.syncCopyFromURL(sourceUrl);
+
+    const properties = await destBlobClient.getProperties();
+    assert.equal(
+      properties.accessTier!.toLowerCase(),
+      sourceProperties.accessTier!.toLowerCase()
+    );
+    assert.equal(true, properties.accessTierInferred);
   });
 
   it("setTier set default to cold @loki @sql", async () => {
