@@ -2425,6 +2425,7 @@ export default class LokiBlobMetadataStore
     } else if (
       copiedBlob.properties.blobType === Models.BlobType.BlockBlob &&
       destBlob !== undefined &&
+      destBlob.isCommitted &&
       destBlob.properties.blobType === Models.BlobType.BlockBlob
     ) {
       // Copy Blob without x-ms-access-tier keeps the destination tier
@@ -2645,6 +2646,7 @@ export default class LokiBlobMetadataStore
     } else if (
       copiedBlob.properties.blobType === Models.BlobType.BlockBlob &&
       destBlob !== undefined &&
+      destBlob.isCommitted &&
       destBlob.properties.blobType === Models.BlobType.BlockBlob
     ) {
       // Copy Blob without x-ms-access-tier keeps the destination tier
