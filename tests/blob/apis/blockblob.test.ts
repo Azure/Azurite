@@ -1,5 +1,6 @@
 import {
   StorageSharedKeyCredential,
+  BlobRequestConditions,
   BlobServiceClient,
   newPipeline,
   BlobSASPermissions,
@@ -2378,6 +2379,61 @@ describe("BlockBlobAPIs", () => {
     const download = await blockBlobClient.download();
     assert.deepStrictEqual(await bodyToString(download, 8), "existing");
   });
+
+  const createOnlyWrites: {
+    name: string;
+    stores: string;
+    write: (conditions: BlobRequestConditions) => Promise<unknown>;
+  }[] = [
+    {
+      name: "upload",
+      stores: "@loki @sql",
+      write: (conditions) =>
+        blockBlobClient.upload("replacement", 11, { conditions })
+    },
+    {
+      name: "commitBlockList",
+      stores: "@loki @sql",
+      write: (conditions) => blockBlobClient.commitBlockList([], { conditions })
+    },
+    {
+      name: "syncCopyFromURL",
+      stores: "@loki",
+      write: async (conditions) => {
+        const source = containerClient.getBlockBlobClient("source");
+        await source.upload("replacement", 11);
+        await blockBlobClient.syncCopyFromURL(source.url, { conditions });
+      }
+    },
+    {
+      name: "beginCopyFromURL",
+      stores: "@loki",
+      write: async (conditions) => {
+        const source = containerClient.getBlockBlobClient("source");
+        await source.upload("replacement", 11);
+        await blockBlobClient.beginCopyFromURL(source.url, { conditions });
+      }
+    }
+  ];
+
+  for (const { name, stores, write } of createOnlyWrites) {
+    it(`${name} with ifNoneMatch=* and ifTags should not overwrite an existing blob ${stores}`, async () => {
+      await blockBlobClient.upload("existing", 8, { tags: { tag1: "val1" } });
+
+      await assert.rejects(
+        write({ ifNoneMatch: "*", tagConditions: "tag1 = 'val1'" }),
+        { statusCode: 409, code: "BlobAlreadyExists" }
+      );
+      // Both conditions fail here. Which error Azure Storage returns is not
+      // confirmed, so only check that the write is rejected.
+      await assert.rejects(
+        write({ ifNoneMatch: "*", tagConditions: "tag1 = 'other'" })
+      );
+
+      const download = await blockBlobClient.download();
+      assert.deepStrictEqual(await bodyToString(download, 8), "existing");
+    });
+  }
 
   it("commitBlockList with all parameters set @loki @sql", async () => {
     const body = "HelloWorld";
