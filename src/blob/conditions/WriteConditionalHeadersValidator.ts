@@ -116,6 +116,8 @@ export default class WriteConditionalHeadersValidator
         return;
       }
     } else {
+      // All conditional headers are combined with logical AND, so a satisfied
+      // HTTP conditional header must not skip the x-ms-if-tags check below.
       if (
         conditionalHeaders.ifNoneMatch &&
         conditionalHeaders.ifNoneMatch.length > 0
@@ -127,19 +129,17 @@ export default class WriteConditionalHeadersValidator
           // TODO: Check accurate behavior for different write operations
           // Put Blob, Commit Block List has special logic for ifNoneMatch equals *, will return 409 conflict for existing blob, will handled in createBlob metadata store.
           // throw StorageErrorFactory.getConditionNotMet(context.contextId!);
-          return;
-        }
-        if (conditionalHeaders.ifNoneMatch[0] === resource.etag) {
+        } else if (conditionalHeaders.ifNoneMatch[0] === resource.etag) {
           throw StorageErrorFactory.getConditionNotMet(context.contextId!);
         }
 
-        // Stop processing
+        // Skip the other HTTP conditional headers
         // If a request specifies both the If-None-Match and If-Modified-Since headers,
         // the request is evaluated based on the criteria specified in If-None-Match.
-        return;
-      }
-
-      if (conditionalHeaders.ifMatch && conditionalHeaders.ifMatch.length > 0) {
+      } else if (
+        conditionalHeaders.ifMatch &&
+        conditionalHeaders.ifMatch.length > 0
+      ) {
         if (
           conditionalHeaders.ifMatch[0] !== "*" &&
           conditionalHeaders.ifMatch[0] !== resource.etag
@@ -147,24 +147,17 @@ export default class WriteConditionalHeadersValidator
           throw StorageErrorFactory.getConditionNotMet(context.contextId!);
         }
 
-        // Stop processing
+        // Skip the other HTTP conditional headers
         // If a request specifies both the If-Match and If-Unmodified-Since headers,
         // the request is evaluated based on the criteria specified in If-Match.
-        return;
-      }
-
-      if (conditionalHeaders.ifModifiedSince) {
+      } else if (conditionalHeaders.ifModifiedSince) {
         if (resource.lastModified <= conditionalHeaders.ifModifiedSince) {
           throw StorageErrorFactory.getConditionNotMet(context.contextId!);
         }
-        return;
-      }
-
-      if (conditionalHeaders.ifUnmodifiedSince) {
+      } else if (conditionalHeaders.ifUnmodifiedSince) {
         if (conditionalHeaders.ifUnmodifiedSince < resource.lastModified) {
           throw StorageErrorFactory.getConditionNotMet(context.contextId!);
         }
-        return;
       }
 
       if (conditionalHeaders.ifTags) {
