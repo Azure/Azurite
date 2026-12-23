@@ -1037,4 +1037,57 @@ describe("WriteConditionalHeadersValidator for exist resource", () => {
 
     assert.fail();
   });
+
+  const passingConditions = [
+    { ifMatch: '"etag1"' },
+    { ifMatch: "*" },
+    { ifNoneMatch: '"etag2"' },
+    { ifNoneMatch: "*" },
+    { ifModifiedSince: new Date("2019-01-01") },
+    { ifUnmodifiedSince: new Date("2021-01-01") }
+  ];
+  const failingConditions = [
+    { ifMatch: '"etag2"' },
+    { ifNoneMatch: '"etag1"' },
+    { ifModifiedSince: new Date("2021-01-01") },
+    { ifUnmodifiedSince: new Date("2019-01-01") }
+  ];
+  const validateWithTags = (conditions: object, ifTags?: string) =>
+    new WriteConditionalHeadersValidator().validate(
+      context,
+      new ConditionalHeadersAdapter(context, { ...conditions, ifTags }),
+      new ConditionResourceAdapter({
+        name: "blob",
+        containerName: "container",
+        properties: {
+          etag: "etag1",
+          lastModified: new Date("2020-01-01")
+        },
+        blobTags: { blobTagSet: [{ key: "status", value: "final" }] }
+      } as BlobModel)
+    );
+  const conditionNotMet = {
+    statusCode: 412,
+    storageErrorCode: "ConditionNotMet"
+  };
+
+  for (const conditions of passingConditions) {
+    it(`Should also evaluate if-tags for successful ${JSON.stringify(conditions)} @loki @sql`, () => {
+      validateWithTags(conditions);
+      validateWithTags(conditions, `"status" = 'final'`);
+      assert.throws(
+        () => validateWithTags(conditions, `"status" = 'draft'`),
+        conditionNotMet
+      );
+    });
+  }
+
+  for (const conditions of failingConditions) {
+    it(`Should return 412 for successful if-tags and failed ${JSON.stringify(conditions)} @loki @sql`, () => {
+      assert.throws(
+        () => validateWithTags(conditions, `"status" = 'final'`),
+        conditionNotMet
+      );
+    });
+  }
 });

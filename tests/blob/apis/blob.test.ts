@@ -718,6 +718,24 @@ describe("BlobAPIs", () => {
     }
   });
 
+  it("Delete with ifMatch and unmatched ifTags should not delete the blob @loki @sql", async () => {
+    await blobClient.setTags({ tag1: "val1" });
+    const { etag } = await blobClient.getProperties();
+
+    await assert.rejects(
+      blobClient.delete({
+        conditions: { ifMatch: etag, tagConditions: `tag1 <> 'val1'` }
+      }),
+      { statusCode: 412, code: "ConditionNotMet" }
+    );
+    assert.ok(await blobClient.exists());
+
+    await blobClient.delete({
+      conditions: { ifMatch: etag, tagConditions: `tag1 = 'val1'` }
+    });
+    assert.ok(!(await blobClient.exists()));
+  });
+
   it("should create a snapshot from a blob @loki @sql", async () => {
     const result = await blobClient.createSnapshot();
     assert.ok(result.snapshot);

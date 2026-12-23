@@ -8,6 +8,10 @@ General:
 
 - Fixed CLI version reporting in standalone executables by using bundled package metadata instead of discovering the main module at runtime.
 
+Blob:
+
+- Fixed blob writes ignoring `x-ms-if-tags` when the request also carries `If-Match`, `If-None-Match`, `If-Modified-Since` or `If-Unmodified-Since`. All conditions must now be met, matching Azure Storage. (issue #2922)
+
 ## 2026.11 Version 3.38.0
 
 General:
