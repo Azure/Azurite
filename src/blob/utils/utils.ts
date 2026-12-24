@@ -406,6 +406,36 @@ export function removeQuotationFromListBlobEtag(inputEtag: string): string {
   return inputEtag;
 }
 
+/**
+ * Returns true when the string contains a character that cannot appear in XML 1.0
+ * text nodes (and that xmlbuilder rejects when serializing list blobs responses).
+ */
+export function containsXmlIllegalCharacter(value: string): boolean {
+  for (const char of value) {
+    const code = char.charCodeAt(0);
+    if (code === 0x9 || code === 0xa || code === 0xd) {
+      continue;
+    }
+    if (code >= 0x20 && code <= 0xd7ff) {
+      continue;
+    }
+    if (code >= 0xe000 && code <= 0xfffd) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+export function validateListBlobsPrefix(
+  requestID: string,
+  prefix: string | undefined
+): void {
+  if (prefix !== undefined && prefix !== "" && containsXmlIllegalCharacter(prefix)) {
+    throw StorageErrorFactory.getInvalidResourceName(requestID);
+  }
+}
+
 export function validateContainerName(
   requestID: string,
   containerName: string

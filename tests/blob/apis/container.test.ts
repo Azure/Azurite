@@ -689,6 +689,63 @@ describe("ContainerAPIs", () => {
     }
   });
 
+  it("listBlobsFlat returns InvalidResourceName for prefix with XML-illegal characters @loki @sql", async () => {
+    const expectedError = StorageErrorFactory.getInvalidResourceName("");
+    const invalidPrefixes = ["a\u0001", "a\u0000", "a\ufffe", "a\uffff"];
+
+    for (const prefix of invalidPrefixes) {
+      let hasError = false;
+      try {
+        await containerClient.listBlobsFlat({ prefix }).byPage().next();
+      } catch (error) {
+        hasError = true;
+        assert.strictEqual(error.statusCode, expectedError.statusCode);
+        assert.strictEqual(error.code, expectedError.storageErrorCode);
+        assert.strictEqual(
+          error.response.parsedBody.message.includes(
+            expectedError.storageErrorMessage
+          ),
+          true
+        );
+      }
+      assert.strictEqual(
+        hasError,
+        true,
+        `expected InvalidResourceName for prefix ${JSON.stringify(prefix)}`
+      );
+    }
+
+    const validPage = (
+      await containerClient.listBlobsFlat({ prefix: "a\ufdd0" }).byPage().next()
+    ).value;
+    assert.deepStrictEqual(validPage.segment.blobItems.length, 0);
+  });
+
+  it("listBlobsByHierarchy returns InvalidResourceName for prefix with XML-illegal characters @loki @sql", async () => {
+    const expectedError = StorageErrorFactory.getInvalidResourceName("");
+    const delimiter = "/";
+    const invalidPrefixes = ["a\u0001", "a\u0000", "a\ufffe", "a\uffff"];
+
+    for (const prefix of invalidPrefixes) {
+      let hasError = false;
+      try {
+        await containerClient
+          .listBlobsByHierarchy(delimiter, { prefix })
+          .byPage()
+          .next();
+      } catch (error) {
+        hasError = true;
+        assert.strictEqual(error.statusCode, expectedError.statusCode);
+        assert.strictEqual(error.code, expectedError.storageErrorCode);
+      }
+      assert.strictEqual(
+        hasError,
+        true,
+        `expected InvalidResourceName for hierarchy prefix ${JSON.stringify(prefix)}`
+      );
+    }
+  });
+
   it("should list append blobs in container with sealed property @loki", async () => {
     const appendBlobClients = [];
     const metadata = {
