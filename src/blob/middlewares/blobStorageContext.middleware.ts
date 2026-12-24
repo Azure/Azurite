@@ -253,6 +253,40 @@ export function blobStorageContextMiddleware(
 }
 
 /**
+ * Normalize the container and blob segments of a decoded URL path like Azure
+ * Storage does. ".." removes the segment before it, which can be the container.
+ * Any other segment loses its trailing dots, and is dropped when it has nothing
+ * but dots. A dropped last segment leaves a trailing "/".
+ *
+ * For example, "a/../b" becomes "b", "a./b." becomes "a/b", and "a/." becomes
+ * "a/". Empty segments, as in "a//b", are kept.
+ *
+ * @param {string[]} segments
+ * @returns {string[]}
+ */
+function normalizePathSegments(segments: string[]): string[] {
+  const normalized: string[] = [];
+
+  segments.forEach((segment, index) => {
+    let end = segment.length;
+    while (end > 0 && segment[end - 1] === ".") {
+      end--;
+    }
+
+    if (segment === "..") {
+      normalized.pop();
+    }
+    if (end > 0 || segment === "") {
+      normalized.push(segment.substring(0, end));
+    } else if (index === segments.length - 1) {
+      normalized.push("");
+    }
+  });
+
+  return normalized;
+}
+
+/**
  * Extract storage account, container, and blob from URL path.
  *
  * @param {string} path
@@ -294,11 +328,17 @@ export function extractStoragePartsFromPath(
   } else {
     account = parts[urlPartIndex++];
   }
-  container = parts[urlPartIndex++];
-  blob = parts
-    .slice(urlPartIndex++)
-    .join("/")
-    .replace(/\\/g, "/"); // Azure Storage Server will replace "\" with "/" in the blob names
+
+  const segments = normalizePathSegments(
+    parts
+      .slice(urlPartIndex)
+      .join("/")
+      .replace(/\\/g, "/") // Azure Storage Server will replace "\" with "/" in the blob names
+      .split("/")
+  );
+  // A path with only the account names no container
+  container = parts.length > urlPartIndex ? segments[0] : undefined;
+  blob = segments.slice(1).join("/");
 
   if (account.endsWith(SECONDARY_SUFFIX)) {
     account = account.substr(0, account.length - SECONDARY_SUFFIX.length);

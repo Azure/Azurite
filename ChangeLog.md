@@ -8,6 +8,10 @@ General:
 
 - Fixed CLI version reporting in standalone executables by using bundled package metadata instead of discovering the main module at runtime.
 
+Blob:
+
+- Normalize blob names in request URLs like Azure Storage: `.` and `..` segments are resolved and trailing dots are removed from every segment, so `a/../b` names `b` and `a.` names `a`. A shared access signature must sign the normalized name, as on Azure. Blobs that an earlier version stored under a name that is not normalized are still listed but can no longer be addressed.
+
 ## 2026.11 Version 3.38.0
 
 General:
