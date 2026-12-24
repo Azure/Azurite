@@ -133,7 +133,7 @@ export default class LokiExtentMetadata implements IExtentMetadataStore {
     }
 
     doc.size = extent.size;
-    doc.LastModifyInMS = extent.lastModifiedInMS;
+    doc.lastModifiedInMS = extent.lastModifiedInMS;
     coll.update(doc);
   }
 
@@ -168,7 +168,7 @@ export default class LokiExtentMetadata implements IExtentMetadataStore {
     }
 
     if (queryTime !== undefined) {
-      query.LastModifyInMS = {
+      query.lastModifiedInMS = {
         $lt: queryTime.getTime() - protectTimeInMs
       };
     }
