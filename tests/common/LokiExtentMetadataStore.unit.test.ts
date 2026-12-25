@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import { unlinkSync } from "fs";
+import { readFileSync, unlinkSync, writeFileSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
 
@@ -89,6 +89,96 @@ describe("LokiExtentMetadataStore", () => {
     assert.ok(
       candidateIds.includes(extentId),
       `Stale extent should be a GC candidate; got: ${candidateIds.join(", ")}`
+    );
+  });
+
+  it("excludes recently updated existing extents from GC candidates within the protect window", async () => {
+    const now = Date.now();
+    const staleModifyTime =
+      now - DEFAULT_EXTENT_GC_PROTECT_TIME_IN_MS - 60 * 1000;
+    const extentId = "extent-updated";
+
+    await store.updateExtent({
+      id: extentId,
+      locationId: "loc1",
+      path: "path1",
+      size: 100,
+      lastModifiedInMS: staleModifyTime
+    });
+
+    await store.updateExtent({
+      id: extentId,
+      locationId: "loc1",
+      path: "path1",
+      size: 200,
+      lastModifiedInMS: now
+    });
+
+    const queryTime = new Date(now);
+    const [candidates] = await store.listExtents(
+      undefined,
+      5000,
+      undefined,
+      queryTime,
+      DEFAULT_EXTENT_GC_PROTECT_TIME_IN_MS
+    );
+
+    const candidateIds = candidates.map(extent => extent.id);
+    assert.ok(
+      !candidateIds.includes(extentId),
+      `Recently updated extent should not be a GC candidate within the protect window; got: ${candidateIds.join(
+        ", "
+      )}`
+    );
+  });
+
+  it("migrates legacy LastModifyInMS so recently appended extents are not GC'd prematurely", async () => {
+    const now = Date.now();
+    const staleInsertTime =
+      now - DEFAULT_EXTENT_GC_PROTECT_TIME_IN_MS - 60 * 1000;
+    const recentAppendTime = now - 30 * 1000;
+    const extentId = "extent-legacy-field";
+
+    const legacyStore = new LokiExtentMetadataStore(dbPath, false);
+    await legacyStore.init();
+    await legacyStore.updateExtent({
+      id: extentId,
+      locationId: "loc1",
+      path: "path1",
+      size: 100,
+      lastModifiedInMS: staleInsertTime
+    });
+    await legacyStore.close();
+
+    const rawDb = JSON.parse(readFileSync(dbPath, "utf8"));
+    const extentsColl = rawDb.collections.find(
+      (coll: { name: string }) => coll.name === "$EXTENTS_COLLECTION$"
+    );
+    const extentDoc = extentsColl.data.find(
+      (doc: { id: string }) => doc.id === extentId
+    );
+    extentDoc.LastModifyInMS = recentAppendTime;
+    extentDoc.lastModifiedInMS = staleInsertTime;
+    writeFileSync(dbPath, JSON.stringify(rawDb));
+
+    store = new LokiExtentMetadataStore(dbPath, false);
+    await store.init();
+
+    const queryTime = new Date(now);
+    const [candidates] = await store.listExtents(
+      undefined,
+      5000,
+      undefined,
+      queryTime,
+      DEFAULT_EXTENT_GC_PROTECT_TIME_IN_MS
+    );
+
+    const candidateIds = candidates.map(extent => extent.id);
+    assert.ok(
+      !candidateIds.includes(extentId),
+      `Legacy extent with recent LastModifyInMS should not be a GC candidate; got: ${candidateIds.join(
+        ", "
+      )}`
     );
   });
 });

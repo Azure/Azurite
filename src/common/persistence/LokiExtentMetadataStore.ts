@@ -68,6 +68,8 @@ export default class LokiExtentMetadata implements IExtentMetadataStore {
       });
     }
 
+    this.reconcileLegacyExtentModifyTimes();
+
     await new Promise<void>((resolve, reject) => {
       this.db.saveDatabase((err) => {
         if (err) {
@@ -80,6 +82,32 @@ export default class LokiExtentMetadata implements IExtentMetadataStore {
 
     this.initialized = true;
     this.closed = false;
+  }
+
+  /**
+   * Legacy extent documents may store insertion time in lastModifiedInMS and a
+   * newer append time in LastModifyInMS. Reconcile to a single lastModifiedInMS.
+   */
+  private reconcileLegacyExtentModifyTimes(): void {
+    const coll = this.db.getCollection(this.EXTENTS_COLLECTION);
+    if (coll === null) {
+      return;
+    }
+
+    for (const doc of coll.find({})) {
+      const legacyModifyInMS = (doc as { LastModifyInMS?: number }).LastModifyInMS;
+      if (legacyModifyInMS === undefined) {
+        continue;
+      }
+
+      const lastModifiedInMS =
+        doc.lastModifiedInMS !== undefined
+          ? Math.max(doc.lastModifiedInMS, legacyModifyInMS)
+          : legacyModifyInMS;
+      doc.lastModifiedInMS = lastModifiedInMS;
+      delete (doc as { LastModifyInMS?: number }).LastModifyInMS;
+      coll.update(doc);
+    }
   }
 
   /**
