@@ -334,6 +334,43 @@ export function isProductStyleHostName(hostname: string): boolean {
 }
 
 /**
+ * The path of a copy source as the client sent it. URL.pathname has its dot
+ * segments resolved, which Azure does not do for an asynchronous copy, and
+ * which can remove the account from a path-style URL.
+ *
+ * @param {string} copySource
+ * @returns {string}
+ */
+export function getRawCopySourcePath(copySource: string): string {
+  const match = /^[^:/?#]+:\/\/[^/?#]*([^?#]*)/.exec(copySource);
+  return match ? match[1] : new URL(copySource).pathname;
+}
+
+/**
+ * The path to request a copy source with, so that it names the same blob as a
+ * request which sends the path of the copy source as given. An HTTP client
+ * resolves dot segments without keeping the account of a path-style URL, so
+ * none are left for it.
+ *
+ * @param {string} hostname
+ * @param {string} copySource
+ * @param {boolean} [disableProductStyleUrl]
+ * @returns {string}
+ */
+export function getCopySourceRequestPath(
+  hostname: string,
+  copySource: string,
+  disableProductStyleUrl?: boolean
+): string {
+  const isProductStyleUrl =
+    !disableProductStyleUrl && isProductStyleHostName(hostname);
+  return resolveLiteralDotSegments(
+    getRawCopySourcePath(copySource),
+    isProductStyleUrl ? 1 : 2
+  ).replace(/\\/g, "%5C"); // An HTTP client would take "\" as a literal "/"
+}
+
+/**
  * Extract storage account, container, and blob from URL path.
  *
  * Azure normalizes the path of a request twice: between its literal slashes,

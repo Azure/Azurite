@@ -615,6 +615,36 @@ describe("SpecialNaming", () => {
     assert.strictEqual((await uploaded.downloadToBuffer()).toString(), "a/b");
   });
 
+  it("Should not remove the account from a copy source @loki", async () => {
+    const prefix = getUniqueName("account");
+    await containerClient.getBlockBlobClient(`${prefix}/b`).upload("b", 1);
+    const copy = containerClient.getBlockBlobClient(`${prefix}-copy`);
+
+    // The request path names the same blob
+    for (const dots of ["..", "%2E%2E", "x/../../.."]) {
+      const path = `${dots}/${containerName}/${prefix}/b`;
+      assert.deepStrictEqual(await getRaw(`../${path}`, getSAS()), {
+        status: 200,
+        body: "b"
+      });
+
+      const source = `${baseURL}/${path}?${getSAS()}`;
+      for (const read of [
+        () => copy.syncCopyFromURL(source),
+        () => copy.syncUploadFromURL(source),
+        async () => {
+          await copy.stageBlockFromURL("MQ==", source);
+          await copy.commitBlockList(["MQ=="]);
+        },
+        async () => (await copy.beginCopyFromURL(source)).pollUntilDone()
+      ]) {
+        await read();
+        assert.strictEqual((await copy.downloadToBuffer()).toString(), "b");
+        await copy.delete();
+      }
+    }
+  });
+
   it("Should refuse a blob path that normalizes to no blob name @loki @sql", async () => {
     const client = getEncodedBlobClient("a/..");
     await assert.rejects(client.upload("", 0), { statusCode: 400 });
