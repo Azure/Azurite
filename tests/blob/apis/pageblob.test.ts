@@ -2,8 +2,10 @@ import {
   newPipeline,
   BlobServiceClient,
   StorageSharedKeyCredential,
-  Tags
+  Tags,
+  PageBlobClient
 } from "@azure/storage-blob";
+import CustomHeaderPolicyFactory from "../RequestPolicy/CustomHeaderPolicyFactory";
 import * as assert from "assert";
 
 import { SequenceNumberActionType } from "../../../src/blob/generated/artifacts/models";
@@ -1950,6 +1952,109 @@ describe("PageBlobAPIs", () => {
 
     assert.equal(page1.pageRange![0].count, 511);
     assert.equal(page2.pageRange![0].count, 511);
+  });
+
+  function getPageBlobClientWithRawHeaders(
+    container: string,
+    blob: string,
+    headers: Array<{ key: string; value: string }>
+  ): PageBlobClient {
+    const pipeline = newPipeline(
+      new StorageSharedKeyCredential(
+        EMULATOR_ACCOUNT_NAME,
+        EMULATOR_ACCOUNT_KEY
+      ),
+      {
+        retryOptions: { maxTries: 1 },
+        keepAliveOptions: { enable: false }
+      }
+    );
+    for (const header of headers) {
+      pipeline.factories.unshift(
+        new CustomHeaderPolicyFactory(header.key, header.value)
+      );
+    }
+
+    const customServiceClient = new BlobServiceClient(baseURL, pipeline);
+    return customServiceClient
+      .getContainerClient(container)
+      .getBlobClient(blob)
+      .getPageBlobClient();
+  }
+
+  it("set blob properties applies resize, sequence number, and HTTP headers together @loki", async () => {
+    // https://github.com/Azure/Azurite/issues/2940
+    const initialSize = 1024;
+    const initialSequence = 5;
+
+    await pageBlobClient.create(initialSize, {
+      blobSequenceNumber: initialSequence,
+      blobHTTPHeaders: { blobContentType: "text/plain" }
+    });
+
+    const resizeAndIncrementClient = getPageBlobClientWithRawHeaders(
+      containerName,
+      blobName,
+      [{ key: "x-ms-sequence-number-action", value: "increment" }]
+    );
+    await resizeAndIncrementClient.resize(2048);
+    let properties = await pageBlobClient.getProperties();
+    assert.strictEqual(properties.contentLength, 2048);
+    assert.strictEqual(properties.blobSequenceNumber, 6);
+    assert.strictEqual(properties.contentType, "text/plain");
+
+    const p2Name = getUniqueName("blob");
+    const p2Client = containerClient.getBlobClient(p2Name).getPageBlobClient();
+    await p2Client.create(initialSize, {
+      blobSequenceNumber: initialSequence,
+      blobHTTPHeaders: { blobContentType: "text/plain" }
+    });
+    const resizeAndUpdateSeqClient = getPageBlobClientWithRawHeaders(
+      containerName,
+      p2Name,
+      [
+        { key: "x-ms-sequence-number-action", value: "update" },
+        { key: "x-ms-blob-sequence-number", value: "9" }
+      ]
+    );
+    await resizeAndUpdateSeqClient.resize(2048);
+    properties = await p2Client.getProperties();
+    assert.strictEqual(properties.contentLength, 2048);
+    assert.strictEqual(properties.blobSequenceNumber, 9);
+
+    const p3Name = getUniqueName("blob");
+    const p3Client = containerClient.getBlobClient(p3Name).getPageBlobClient();
+    await p3Client.create(initialSize, {
+      blobSequenceNumber: initialSequence,
+      blobHTTPHeaders: { blobContentType: "text/plain" }
+    });
+    const resizeAndTypeClient = getPageBlobClientWithRawHeaders(
+      containerName,
+      p3Name,
+      [{ key: "x-ms-blob-content-type", value: "image/png" }]
+    );
+    await resizeAndTypeClient.resize(2048);
+    properties = await p3Client.getProperties();
+    assert.strictEqual(properties.contentLength, 2048);
+    assert.strictEqual(properties.blobSequenceNumber, initialSequence);
+    assert.strictEqual(properties.contentType, "image/png");
+
+    const p4Name = getUniqueName("blob");
+    const p4Client = containerClient.getBlobClient(p4Name).getPageBlobClient();
+    await p4Client.create(initialSize, {
+      blobSequenceNumber: initialSequence,
+      blobHTTPHeaders: { blobContentType: "text/plain" }
+    });
+    const incrementAndTypeClient = getPageBlobClientWithRawHeaders(
+      containerName,
+      p4Name,
+      [{ key: "x-ms-blob-content-type", value: "image/png" }]
+    );
+    await incrementAndTypeClient.updateSequenceNumber("increment");
+    properties = await p4Client.getProperties();
+    assert.strictEqual(properties.contentLength, initialSize);
+    assert.strictEqual(properties.blobSequenceNumber, 6);
+    assert.strictEqual(properties.contentType, "image/png");
   });
 
   it("updateSequenceNumber @loki", async () => {

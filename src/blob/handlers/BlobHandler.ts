@@ -26,6 +26,7 @@ import {
   HeaderConstants
 } from "../utils/constants";
 import {
+  deserializeBlobHTTPHeadersFromRequest,
   deserializePageBlobRangeHeader,
   deserializeRangeHeader,
   getBlobTagsCount,
@@ -264,8 +265,6 @@ export default class BlobHandler extends BaseHandler implements IBlobHandler {
     const container = blobCtx.container!;
     const blob = blobCtx.blob!;
 
-    let res;
-
     // Workaround for https://github.com/Azure/Azurite/issues/332
     const sequenceNumberAction = context.request!.getHeader(
       HeaderConstants.X_MS_SEQUENCE_NUMBER_ACTION
@@ -273,6 +272,13 @@ export default class BlobHandler extends BaseHandler implements IBlobHandler {
     const sequenceNumber = context.request!.getHeader(
       HeaderConstants.X_MS_BLOB_SEQUENCE_NUMBER
     );
+    const blobHTTPHeaders =
+      options.blobHTTPHeaders !== undefined
+        ? options.blobHTTPHeaders
+        : deserializeBlobHTTPHeadersFromRequest(context);
+
+    let res!: Models.BlobPropertiesInternal;
+
     if (sequenceNumberAction !== undefined) {
       this.logger.verbose(
         "BlobHandler:setHTTPHeaders() Redirect to updateSequenceNumber...",
@@ -288,7 +294,19 @@ export default class BlobHandler extends BaseHandler implements IBlobHandler {
         options.leaseAccessConditions,
         options.modifiedAccessConditions
       );
-    } else {
+    }
+
+    if (blobHTTPHeaders !== undefined) {
+      res = await this.metadataStore.setBlobHTTPHeaders(
+        context,
+        account,
+        container,
+        blob,
+        options.leaseAccessConditions,
+        blobHTTPHeaders,
+        options.modifiedAccessConditions
+      );
+    } else if (sequenceNumberAction === undefined) {
       res = await this.metadataStore.setBlobHTTPHeaders(
         context,
         account,
