@@ -19,6 +19,7 @@ import Context from "../generated/Context";
 import IBlockBlobHandler from "../generated/handlers/IBlockBlobHandler";
 import { parseXML } from "../generated/utils/xml";
 import { BlobModel, BlockModel } from "../persistence/IBlobMetadataStore";
+import { getCopySourceRequestPath } from "../middlewares/blobStorageContext.middleware";
 import { BLOB_API_VERSION, HeaderConstants } from "../utils/constants";
 import BaseHandler from "./BaseHandler";
 import {
@@ -1092,9 +1093,14 @@ export default class BlockBlobHandler
     const query = subresource === undefined
       ? url.search
       : `${url.search}${url.search === "" ? "?" : "&"}${subresource}`;
+    const path = getCopySourceRequestPath(
+      url.hostname,
+      copySource,
+      blobCtx.disableProductStyleUrl
+    );
     const pinnedUrl =
       `${scheme}://${localHost}:${rawRequest.socket.localPort}` +
-      `${url.pathname}${query}`;
+      `${path}${query}`;
 
     let sourceResponse: AxiosResponse;
     try {

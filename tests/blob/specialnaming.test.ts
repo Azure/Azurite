@@ -1,7 +1,10 @@
 import * as dns from "dns";
+import * as http from "http";
 
 import {
+  BlobSASPermissions,
   BlobServiceClient,
+  generateBlobSASQueryParameters,
   newPipeline,
   StorageSharedKeyCredential,
   BlockBlobClient
@@ -445,6 +448,220 @@ describe("SpecialNaming", () => {
         .next()
     ).value;
     assert.notDeepEqual(response.segment.blobItems.length, 0);
+  });
+
+  const credential = new StorageSharedKeyCredential(
+    EMULATOR_ACCOUNT_NAME,
+    EMULATOR_ACCOUNT_KEY
+  );
+
+  // Clients resolve a literal "a/../b" before they send it, so encode the
+  // slashes to have the server receive the name that is not normalized.
+  const getEncodedBlobClient = (name: string) =>
+    new BlockBlobClient(
+      `${containerClient.url}/${encodeURIComponent(name)}`,
+      credential
+    );
+
+  const getSAS = (blobName?: string, snapshotTime?: string) =>
+    generateBlobSASQueryParameters(
+      {
+        containerName,
+        blobName,
+        snapshotTime,
+        permissions: BlobSASPermissions.parse("r"),
+        expiresOn: new Date(Date.now() + 60 * 60 * 1000)
+      },
+      credential
+    ).toString();
+
+  // Send the path as given, unlike fetch() and the SDK.
+  const getRaw = (path: string, sas: string) =>
+    new Promise<{ status?: number; body: string }>((resolve, reject) => {
+      http
+        .get(
+          {
+            host: server.config.host,
+            port: server.config.port,
+            path: `/${EMULATOR_ACCOUNT_NAME}/${containerName}/${path}?${sas}`,
+            agent: false
+          },
+          (res) => {
+            let body = "";
+            res.on("data", (chunk) => (body += chunk));
+            res.on("end", () => resolve({ status: res.statusCode, body }));
+          }
+        )
+        .on("error", reject);
+    });
+
+  it("Should normalize dot segments and trailing dots in blob names @loki @sql", async () => {
+    const prefix = getUniqueName("dots");
+    for (const [name, normalized] of [
+      ["a/../b", "b"],
+      ["a/./c", "a/c"],
+      ["d.", "d"],
+      ["e./f..", "e/f"]
+    ]) {
+      const client = getEncodedBlobClient(`${prefix}/${name}`);
+      await client.upload(name, name.length);
+
+      const names: string[] = [];
+      for await (const item of containerClient.listBlobsFlat({
+        prefix: `${prefix}/`
+      })) {
+        names.push(item.name);
+      }
+      assert.deepStrictEqual(names, [`${prefix}/${normalized}`]);
+
+      // Both spellings address the same blob, also as a copy source
+      const copy = containerClient.getBlobClient(`${prefix}-copy`);
+      const poller = await copy.beginCopyFromURL(client.url);
+      await poller.pollUntilDone();
+      assert.strictEqual((await copy.downloadToBuffer()).toString(), name);
+
+      await containerClient.deleteBlob(`${prefix}/${normalized}`);
+      assert.strictEqual(await client.exists(), false);
+      await copy.delete();
+    }
+  });
+
+  it("Should resolve literal dot segments in a request but not in an asynchronous copy source @loki @sql", async () => {
+    const prefix = getUniqueName("literal");
+    for (const name of ["a/b", "b"]) {
+      await containerClient
+        .getBlockBlobClient(`${prefix}/${name}`)
+        .upload(name, name.length);
+    }
+    const path = `${prefix}/a/.../../b`;
+    const sas = getSAS();
+
+    assert.deepStrictEqual(await getRaw(path, sas), {
+      status: 200,
+      body: "a/b"
+    });
+
+    const source = `${containerClient.url}/${path}`;
+    const copy = containerClient.getBlockBlobClient(`${prefix}-copy`);
+
+    await (await copy.beginCopyFromURL(source)).pollUntilDone();
+    assert.strictEqual((await copy.downloadToBuffer()).toString(), "b");
+  });
+
+  it("Should check a copy source SAS against the blob that the copy reads @loki @sql", async () => {
+    const prefix = getUniqueName("copysas");
+    for (const name of ["a/b", "b"]) {
+      await containerClient
+        .getBlockBlobClient(`${prefix}/${name}`)
+        .upload(name, name.length);
+    }
+    const copy = containerClient.getBlobClient(`${prefix}-copy`);
+
+    for (const [path, read, other] of [
+      ["a/.../../b", "b", "a/b"],
+      ["a%2F...%2F..%2Fb", "b", "a/b"],
+      ["a./b", "a/b", "b"]
+    ]) {
+      const source = `${containerClient.url}/${prefix}/${path}`;
+      await assert.rejects(
+        copy.beginCopyFromURL(`${source}?${getSAS(`${prefix}/${other}`)}`),
+        { statusCode: 403, code: "CannotVerifyCopySource" }
+      );
+      assert.strictEqual(await copy.exists(), false);
+
+      const poller = await copy.beginCopyFromURL(
+        `${source}?${getSAS(`${prefix}/${read}`)}`
+      );
+      await poller.pollUntilDone();
+      assert.strictEqual((await copy.downloadToBuffer()).toString(), read);
+      await copy.delete();
+    }
+  });
+
+  it("Should keep the snapshot of a copy source that is not normalized @loki @sql", async () => {
+    const prefix = getUniqueName("copysnapshot");
+    const normalized = `${prefix}/b c+%/é`;
+    const client = containerClient.getBlockBlobClient(normalized);
+    await client.upload("v1", 2);
+    const { snapshot } = await client.createSnapshot();
+    await client.upload("v2", 2);
+
+    const name = encodeURIComponent(`${prefix}/x/../b c+%./é.`);
+    const copy = containerClient.getBlobClient(`${prefix}-copy`);
+    const poller = await copy.beginCopyFromURL(
+      `${containerClient.url}/${name}?snapshot=${encodeURIComponent(
+        snapshot!
+      )}&${getSAS(normalized, snapshot)}`
+    );
+    await poller.pollUntilDone();
+    assert.strictEqual((await copy.downloadToBuffer()).toString(), "v1");
+  });
+
+  it("Should resolve literal dot segments in a synchronous copy source @loki", async () => {
+    const prefix = getUniqueName("sync");
+    for (const name of ["a/b", "b"]) {
+      await containerClient
+        .getBlockBlobClient(`${prefix}/${name}`)
+        .upload(name, name.length);
+    }
+    const source = `${containerClient.url}/${prefix}/a/.../../b?${getSAS()}`;
+
+    const copied = containerClient.getBlockBlobClient(`${prefix}-copied`);
+    await copied.syncCopyFromURL(source);
+    assert.strictEqual((await copied.downloadToBuffer()).toString(), "a/b");
+
+    const uploaded = containerClient.getBlockBlobClient(`${prefix}-uploaded`);
+    await uploaded.syncUploadFromURL(source);
+    assert.strictEqual((await uploaded.downloadToBuffer()).toString(), "a/b");
+  });
+
+  it("Should not remove the account from a copy source @loki", async () => {
+    const prefix = getUniqueName("account");
+    await containerClient.getBlockBlobClient(`${prefix}/b`).upload("b", 1);
+    const copy = containerClient.getBlockBlobClient(`${prefix}-copy`);
+
+    // The request path names the same blob
+    for (const dots of ["..", "%2E%2E", "x/../../.."]) {
+      const path = `${dots}/${containerName}/${prefix}/b`;
+      assert.deepStrictEqual(await getRaw(`../${path}`, getSAS()), {
+        status: 200,
+        body: "b"
+      });
+
+      const source = `${baseURL}/${path}?${getSAS()}`;
+      for (const read of [
+        () => copy.syncCopyFromURL(source),
+        () => copy.syncUploadFromURL(source),
+        async () => {
+          await copy.stageBlockFromURL("MQ==", source);
+          await copy.commitBlockList(["MQ=="]);
+        },
+        async () => (await copy.beginCopyFromURL(source)).pollUntilDone()
+      ]) {
+        await read();
+        assert.strictEqual((await copy.downloadToBuffer()).toString(), "b");
+        await copy.delete();
+      }
+    }
+  });
+
+  it("Should refuse a blob path that normalizes to no blob name @loki @sql", async () => {
+    const client = getEncodedBlobClient("a/..");
+    await assert.rejects(client.upload("", 0), { statusCode: 400 });
+    await assert.rejects(client.delete(), { statusCode: 400 });
+    assert.ok(await containerClient.exists());
+  });
+
+  it("Should check a SAS against the normalized blob name @loki @sql", async () => {
+    const prefix = getUniqueName("sas");
+    await containerClient.getBlockBlobClient(`${prefix}/b`).upload("hello", 5);
+
+    for (const path of [`${prefix}/a/../b`, `${prefix}%2Fa%2F..%2Fb`]) {
+      const signed = await getRaw(path, getSAS(`${prefix}/b`));
+      assert.deepStrictEqual(signed, { status: 200, body: "hello" });
+      const other = await getRaw(path, getSAS(`${prefix}/a/../b`));
+      assert.strictEqual(other.status, 403);
+    }
   });
 
   it(`Should work with production style URL when ${productionStyleHostName} is resolvable`, async () => {
