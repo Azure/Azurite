@@ -719,6 +719,11 @@ describe("ContainerAPIs", () => {
       await containerClient.listBlobsFlat({ prefix: "a\ufdd0" }).byPage().next()
     ).value;
     assert.deepStrictEqual(validPage.segment.blobItems.length, 0);
+
+    const emojiPage = (
+      await containerClient.listBlobsFlat({ prefix: "a😀" }).byPage().next()
+    ).value;
+    assert.deepStrictEqual(emojiPage.segment.blobItems.length, 0);
   });
 
   it("listBlobsByHierarchy returns InvalidResourceName for prefix with XML-illegal characters @loki @sql", async () => {
@@ -744,6 +749,15 @@ describe("ContainerAPIs", () => {
         `expected InvalidResourceName for hierarchy prefix ${JSON.stringify(prefix)}`
       );
     }
+
+    const emojiPage = (
+      await containerClient
+        .listBlobsByHierarchy(delimiter, { prefix: "a😀" })
+        .byPage()
+        .next()
+    ).value;
+    assert.deepStrictEqual(emojiPage.segment.blobPrefixes ?? [], []);
+    assert.deepStrictEqual(emojiPage.segment.blobItems.length, 0);
   });
 
   it("should list append blobs in container with sealed property @loki", async () => {

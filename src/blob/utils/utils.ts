@@ -412,7 +412,7 @@ export function removeQuotationFromListBlobEtag(inputEtag: string): string {
  */
 export function containsXmlIllegalCharacter(value: string): boolean {
   for (const char of value) {
-    const code = char.charCodeAt(0);
+    const code = char.codePointAt(0)!;
     if (code === 0x9 || code === 0xa || code === 0xd) {
       continue;
     }
@@ -420,6 +420,9 @@ export function containsXmlIllegalCharacter(value: string): boolean {
       continue;
     }
     if (code >= 0xe000 && code <= 0xfffd) {
+      continue;
+    }
+    if (code >= 0x10000 && code <= 0x10ffff) {
       continue;
     }
     return true;
