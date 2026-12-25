@@ -1,10 +1,13 @@
 import * as assert from "assert";
 import { PassThrough } from "stream";
+import StorageErrorFactory from "../../src/blob/errors/StorageErrorFactory";
 import {
   computeAndValidateTransactionalChecksums,
+  containsXmlIllegalCharacter,
   isNullOrWhitespace,
   isValidBlobTimestamp,
-  parseDateFromAssumedString
+  parseDateFromAssumedString,
+  validateListBlobsPrefix
 } from "../../src/blob/utils/utils";
 import {
   convertRawHeadersToMetadata,
@@ -67,6 +70,39 @@ describe("Utils", () => {
   it("convertRawHeadersToMetadata should work with empty raw headers array", () => {
     const metadata = convertRawHeadersToMetadata([]);
     assert.deepStrictEqual(metadata, undefined);
+  });
+
+  describe("containsXmlIllegalCharacter", () => {
+    it("allows XML 1.0 legal characters including supplementary-plane code points", () => {
+      assert.strictEqual(containsXmlIllegalCharacter("a😀"), false);
+      assert.strictEqual(containsXmlIllegalCharacter("\u{10000}"), false);
+      assert.strictEqual(containsXmlIllegalCharacter("\u{10FFFF}"), false);
+      assert.strictEqual(containsXmlIllegalCharacter("a\ufdd0"), false);
+    });
+
+    it("rejects lone surrogates and XML-illegal control characters", () => {
+      assert.strictEqual(containsXmlIllegalCharacter("a\u0000"), true);
+      assert.strictEqual(containsXmlIllegalCharacter("a\u0001"), true);
+      assert.strictEqual(containsXmlIllegalCharacter("a\ufffe"), true);
+      assert.strictEqual(containsXmlIllegalCharacter("a\uffff"), true);
+      assert.strictEqual(containsXmlIllegalCharacter("a\uD800"), true);
+      assert.strictEqual(containsXmlIllegalCharacter("a\uDFFF"), true);
+    });
+  });
+
+  describe("validateListBlobsPrefix", () => {
+    it("throws InvalidResourceName for lone surrogates and allows supplementary-plane prefixes", () => {
+      const expected = StorageErrorFactory.getInvalidResourceName("");
+      for (const prefix of ["a\uD800", "a\uDFFF", "a\u0001"]) {
+        assert.throws(
+          () => validateListBlobsPrefix("req", prefix),
+          (err: any) =>
+            err.statusCode === expected.statusCode &&
+            err.storageErrorCode === expected.storageErrorCode
+        );
+      }
+      assert.doesNotThrow(() => validateListBlobsPrefix("req", "a😀"));
+    });
   });
 
   describe("isNullOrWhitespace", () => {

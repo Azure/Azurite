@@ -19,6 +19,7 @@ import { DEFAULT_LIST_BLOBS_MAX_RESULTS } from "../utils/constants";
 import {
   getBlobTagsCount,
   removeQuotationFromListBlobEtag,
+  validateListBlobsPrefix,
   validateProposedLeaseId
 } from "../utils/utils";
 import BaseHandler from "./BaseHandler";
@@ -648,6 +649,7 @@ export default class ContainerHandler extends BaseHandler
     );
 
     const request = context.request!;
+    validateListBlobsPrefix(context.contextId!, options.prefix);
     const marker = options.marker;
     options.marker = options.marker || "";
     let includeSnapshots: boolean = false;
@@ -760,6 +762,7 @@ export default class ContainerHandler extends BaseHandler
     );
 
     const request = context.request!;
+    validateListBlobsPrefix(context.contextId!, options.prefix);
     const marker = options.marker;
     options.prefix = options.prefix || "";
     options.marker = options.marker || "";
