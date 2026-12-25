@@ -661,7 +661,9 @@ export default class LokiQueueMetadataStore implements IQueueMetadataStore {
 
     if (doc.popReceipt !== validatingPopReceipt) {
       const requestId = context ? context.contextID : undefined;
-      throw StorageErrorFactory.getPopReceiptMismatch(requestId);
+      // Azure Storage returns MessageNotFound when the message has been
+      // received or updated again and the pop receipt has been replaced.
+      throw StorageErrorFactory.getMessageNotFound(requestId);
     }
 
     coll.remove(doc);
@@ -699,7 +701,9 @@ export default class LokiQueueMetadataStore implements IQueueMetadataStore {
 
     if (doc.popReceipt !== validatingPopReceipt) {
       const requestId = context ? context.contextID : undefined;
-      throw StorageErrorFactory.getPopReceiptMismatch(requestId);
+      // Azure Storage returns MessageNotFound when the message has been
+      // received or updated again and the pop receipt has been replaced.
+      throw StorageErrorFactory.getMessageNotFound(requestId);
     }
 
     doc.popReceipt = message.popReceipt;

@@ -39,6 +39,7 @@ Blob:
 Queue:
 
 - Return a structured `InternalError` XML response for unexpected Queue errors instead of an empty HTTP 500 response. (related to issue #1687)
+- Fixed updating or deleting a Queue message with a replaced pop receipt to return `404 MessageNotFound` instead of `400 PopReceiptMismatch`, matching Azure Storage. (issue #2955)
 
 Table:
 

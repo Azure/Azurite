@@ -636,6 +636,56 @@ describe("Messages APIs test", () => {
     assert.ok(errorDelete);
   });
 
+  it("update and delete with a replaced pop receipt returns MessageNotFound @loki", async () => {
+    await queueClient.sendMessage(messageContent);
+    const received = await queueClient.receiveMessages({
+      visibilityTimeout: 30
+    });
+    assert.equal(received.receivedMessageItems.length, 1);
+    const firstReceipt = received.receivedMessageItems[0];
+
+    const updated = await queueClient.updateMessage(
+      firstReceipt.messageId,
+      firstReceipt.popReceipt,
+      "Updated message",
+      30
+    );
+    assert.ok(updated.popReceipt);
+
+    let updateError;
+    try {
+      await queueClient.updateMessage(
+        firstReceipt.messageId,
+        firstReceipt.popReceipt,
+        "Stale update",
+        30
+      );
+    } catch (err) {
+      updateError = err;
+    }
+    assert.ok(updateError);
+    assert.equal(updateError.statusCode, 404);
+    assert.equal(updateError.code, "MessageNotFound");
+
+    let deleteError;
+    try {
+      await queueClient.deleteMessage(
+        firstReceipt.messageId,
+        firstReceipt.popReceipt
+      );
+    } catch (err) {
+      deleteError = err;
+    }
+    assert.ok(deleteError);
+    assert.equal(deleteError.statusCode, 404);
+    assert.equal(deleteError.code, "MessageNotFound");
+
+    await queueClient.deleteMessage(
+      firstReceipt.messageId,
+      updated.popReceipt!
+    );
+  });
+
   it("enqueue,dequeue,update message with invalid visibilityTimeout @loki", async () => {
     //const ttl = 2;
     let error;
