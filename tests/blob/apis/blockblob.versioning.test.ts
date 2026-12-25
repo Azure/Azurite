@@ -28,7 +28,10 @@ import {
 import { SimpleTokenCredential } from "../../simpleTokenCredential";
 import { parseDateFromAssumedString } from "../../../src/blob/utils/utils";
 import { BlobSASResourceType } from "../../../src/blob/authentication/BlobSASResourceType";
-import { generateBlobSASSignature } from "../../../src/blob/authentication/IBlobSASSignatureValues";
+import {
+  generateBlobSASSignature,
+  generateBlobSASSignatureWithUDK
+} from "../../../src/blob/authentication/IBlobSASSignatureValues";
 import { AccountModel } from "../../../src/common/account/AccountModel";
 import LokiAccountModelStore from "../../../src/common/account/LokiAccountModelStore";
 
@@ -984,6 +987,104 @@ describe("BlockBlobVersioningAPIs @loki", () => {
     }
   });
 
+  // A request without the selector acts on the base blob, so a SAS signed for
+  // no snapshot or version is refused. The same token for the blob itself is
+  // accepted, which shows it is otherwise well formed.
+  it("a SAS for a snapshot or version must name one @loki", async () => {
+    const first = await blockBlobClient.upload("v1", 2);
+    const snapshot = (await blockBlobClient.createSnapshot()).snapshot!;
+    await blockBlobClient.upload("v2", 2);
+    const versions = await listBlobVersions(containerClient, blobName);
+    const expiryTime =
+      new Date(Date.now() + 60 * 60 * 1000).toISOString().split(".")[0] + "Z";
+    const clientFor = (
+      resource: BlobSASResourceType,
+      signed: string,
+      query: Record<string, string>
+    ) => {
+      const [sig] = generateBlobSASSignature(
+        {
+          version: "2020-12-06",
+          permissions: "rxd",
+          expiryTime,
+          containerName,
+          blobName,
+          signedResource: resource,
+          snapshot: signed
+        },
+        resource,
+        EMULATOR_ACCOUNT_NAME,
+        Buffer.from(EMULATOR_ACCOUNT_KEY, "base64")
+      );
+      const sas = new URLSearchParams({
+        sv: "2020-12-06",
+        sr: resource,
+        sp: "rxd",
+        se: expiryTime,
+        sig,
+        ...query
+      });
+      return new BlobClient(
+        `${blockBlobClient.url}?${sas}`,
+        newPipeline(new AnonymousCredential(), { retryOptions: { maxTries: 1 } })
+      );
+    };
+
+    const { Blob, BlobSnapshot, BlobVersion } = BlobSASResourceType;
+    for (const [client, content] of [
+      [clientFor(Blob, "", {}), "v2"],
+      [clientFor(BlobSnapshot, snapshot, { snapshot }), "v1"],
+      [clientFor(BlobVersion, first.versionId!, { versionid: first.versionId! }), "v1"]
+    ] as [BlobClient, string][]) {
+      assert.strictEqual(await bodyToString(await client.download(), 2), content);
+    }
+
+    for (const client of [
+      clientFor(BlobVersion, "", {}),
+      clientFor(BlobVersion, "", { versionid: "" }),
+      clientFor(BlobVersion, " ", { versionid: " " }),
+      clientFor(BlobVersion, snapshot, { snapshot }),
+      clientFor(BlobSnapshot, "", {}),
+      clientFor(BlobSnapshot, "", { snapshot: "" }),
+      clientFor(BlobSnapshot, " ", { snapshot: " " }),
+      clientFor(BlobSnapshot, first.versionId!, { versionid: first.versionId! })
+    ]) {
+      for (const operation of [
+        () => client.download(),
+        () => client.delete()
+      ]) {
+        await assert.rejects(
+          operation(),
+          (err: RestError) =>
+            err.statusCode === 403 && err.code === "AuthenticationFailed"
+        );
+      }
+    }
+
+    // Nor can a request name both, or something malformed
+    const both = { snapshot, versionid: first.versionId! };
+    for (const [client, statusCode] of [
+      [clientFor(BlobVersion, first.versionId!, both), 400],
+      [clientFor(BlobSnapshot, snapshot, both), 400],
+      [clientFor(BlobVersion, "junk", { versionid: "junk" }), 400],
+      [clientFor(BlobSnapshot, "junk", { snapshot: "junk" }), 404]
+    ] as [BlobClient, number][]) {
+      await assert.rejects(
+        client.delete(),
+        (err: RestError) => err.statusCode === statusCode
+      );
+    }
+
+    assert.deepStrictEqual(
+      await listBlobVersions(containerClient, blobName),
+      versions
+    );
+    assert.strictEqual(
+      await bodyToString(await blockBlobClient.download(), 2),
+      "v2"
+    );
+  });
+
   // A snapshot SAS likewise grants the snapshot and not the base blob.
   it("a SAS for a snapshot does not reach the base blob @loki", async () => {
     await blockBlobClient.upload("v1", 2);
@@ -1330,6 +1431,79 @@ describe("BlockBlobVersioningAPIs - user delegation SAS @loki", () => {
       );
     });
   }
+
+  it("a user delegation SAS for a snapshot or version must name one @loki", async () => {
+    const containerClient = serviceClient.getContainerClient(
+      getUniqueName("container")
+    );
+    await containerClient.create();
+    const blobName = getUniqueName("blob");
+    const blockBlobClient = containerClient.getBlockBlobClient(blobName);
+    await blockBlobClient.upload("v1", 2);
+
+    const time = (offset: number) =>
+      new Date(Date.now() + offset).toISOString().split(".")[0] + "Z";
+    const udk = await serviceClient.getUserDelegationKey(
+      new Date(Date.now() - 60 * 60 * 1000),
+      new Date(Date.now() + 60 * 60 * 1000)
+    );
+    const expiryTime = time(30 * 60 * 1000);
+    const signedStartsOn = udk.signedStartsOn.toISOString().split(".")[0] + "Z";
+    const signedExpiresOn =
+      udk.signedExpiresOn.toISOString().split(".")[0] + "Z";
+    const remove = (resource: BlobSASResourceType) => {
+      const [sig] = generateBlobSASSignatureWithUDK(
+        {
+          version: "2020-12-06",
+          permissions: "xd",
+          expiryTime,
+          containerName: containerClient.containerName,
+          blobName,
+          signedObjectId: udk.signedObjectId,
+          signedTenantId: udk.signedTenantId,
+          signedStartsOn,
+          signedExpiresOn,
+          signedService: udk.signedService,
+          signedVersion: udk.signedVersion
+        },
+        resource,
+        EMULATOR_ACCOUNT_NAME,
+        Buffer.from(udk.value, "base64")
+      );
+      const sas = new URLSearchParams({
+        sv: "2020-12-06",
+        sr: resource,
+        sp: "xd",
+        se: expiryTime,
+        skoid: udk.signedObjectId,
+        sktid: udk.signedTenantId,
+        skt: signedStartsOn,
+        ske: signedExpiresOn,
+        sks: udk.signedService,
+        skv: udk.signedVersion,
+        sig
+      });
+      return new BlobClient(
+        `${blockBlobClient.url}?${sas}`,
+        newPipeline(new AnonymousCredential(), { retryOptions: { maxTries: 1 } })
+      ).delete();
+    };
+
+    for (const resource of [
+      BlobSASResourceType.BlobVersion,
+      BlobSASResourceType.BlobSnapshot
+    ]) {
+      await assert.rejects(
+        remove(resource),
+        (err: RestError) =>
+          err.statusCode === 403 && err.code === "AuthenticationFailed"
+      );
+      assert.ok(await blockBlobClient.exists());
+    }
+    // The same token for the blob itself is accepted
+    await remove(BlobSASResourceType.Blob);
+    assert.strictEqual(await blockBlobClient.exists(), false);
+  });
 
   it("a writable user delegation SAS for a snapshot does not reach the base blob @loki", async () => {
     const containerClient = serviceClient.getContainerClient(

@@ -137,20 +137,33 @@ export default class BlobSASAuthenticator implements IAuthenticator {
       return undefined;
     }
 
+    const selectsBlob =
+      resource === BlobSASResourceType.BlobSnapshot ||
+      resource === BlobSASResourceType.BlobVersion;
+
     // The bs and bv resources date from 2018-11-09, the first signing format
     // to sign the resource and the snapshot time or version ID.  An older
     // format signs neither, so it could not bind the SAS to the snapshot or
     // version it names.
-    if (
-      (resource === BlobSASResourceType.BlobSnapshot ||
-        resource === BlobSASResourceType.BlobVersion) &&
-      values.version < "2018-11-09"
-    ) {
+    if (selectsBlob && values.version < "2018-11-09") {
       this.logger.info(
         `BlobSASAuthenticator:validate() Signed resource type ${resource} needs version 2018-11-09 or later, not ${values.version}. Skip blob service SAS validation.`,
         context.contextId
       );
       return undefined;
+    }
+
+    // Without a snapshot or versionid the request acts on the base blob, which
+    // a bs or bv SAS does not grant, even one signed that way.
+    if (selectsBlob && !values.snapshot?.trim()) {
+      this.logger.info(
+        `BlobSASAuthenticator:validate() Signed resource type ${resource} needs a snapshot or version in the request.`,
+        context.contextId
+      );
+      throw StorageErrorFactory.getAuthenticationFailed(
+        context.contextId!,
+        "The specified signed resource is not allowed for the this resource level"
+      );
     }
 
     this.logger.debug(
@@ -407,9 +420,6 @@ export default class BlobSASAuthenticator implements IAuthenticator {
         AUTHENTICATION_BEARERTOKEN_REQUIRED);
     }
 
-    const selectsBlob =
-      resource === BlobSASResourceType.BlobSnapshot ||
-      resource === BlobSASResourceType.BlobVersion;
     const blobSASPermission =
       resource === BlobSASResourceType.BlobVersion
         ? OPERATION_BLOB_SAS_BLOB_VERSION_PERMISSIONS.get(operation)
