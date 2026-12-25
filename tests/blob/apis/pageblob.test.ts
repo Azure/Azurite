@@ -2057,6 +2057,134 @@ describe("PageBlobAPIs", () => {
     assert.strictEqual(properties.contentType, "image/png");
   });
 
+  it("sequence-only set blob properties does not clear existing HTTP headers @loki", async () => {
+    await pageBlobClient.create(1024, {
+      blobSequenceNumber: 3,
+      blobHTTPHeaders: {
+        blobContentType: "text/plain",
+        blobCacheControl: "no-cache"
+      }
+    });
+
+    const incrementOnlyClient = getPageBlobClientWithRawHeaders(
+      containerName,
+      blobName,
+      [{ key: "x-ms-sequence-number-action", value: "increment" }]
+    );
+    await incrementOnlyClient.setHTTPHeaders({});
+
+    const properties = await pageBlobClient.getProperties();
+    assert.strictEqual(properties.blobSequenceNumber, 4);
+    assert.strictEqual(properties.contentType, "text/plain");
+    assert.strictEqual(properties.cacheControl, "no-cache");
+  });
+
+  it("combined set blob properties honors If-Match and validates before shrink @loki", async () => {
+    const largeSize = 2048;
+    const smallSize = 1024;
+    await pageBlobClient.create(largeSize, {
+      blobSequenceNumber: 1,
+      blobHTTPHeaders: { blobContentType: "text/plain" }
+    });
+    await pageBlobClient.uploadPages("a".repeat(512), 0, 512);
+
+    let properties = await pageBlobClient.getProperties();
+    const matchingEtag = properties.etag!;
+
+    const combinedClient = getPageBlobClientWithRawHeaders(containerName, blobName, [
+      { key: "x-ms-sequence-number-action", value: "increment" },
+      { key: "x-ms-blob-content-type", value: "image/png" },
+      { key: "if-match", value: matchingEtag }
+    ]);
+    await combinedClient.resize(smallSize);
+    properties = await pageBlobClient.getProperties();
+    assert.strictEqual(properties.contentLength, smallSize);
+    assert.strictEqual(properties.blobSequenceNumber, 2);
+    assert.strictEqual(properties.contentType, "image/png");
+
+    await pageBlobClient.resize(largeSize);
+    properties = await pageBlobClient.getProperties();
+    const staleEtag = properties.etag!;
+
+    const staleIfMatchClient = getPageBlobClientWithRawHeaders(
+      containerName,
+      blobName,
+      [
+        { key: "x-ms-sequence-number-action", value: "increment" },
+        { key: "x-ms-blob-content-type", value: "application/json" },
+        { key: "if-match", value: staleEtag + "invalid" }
+      ]
+    );
+    try {
+      await staleIfMatchClient.resize(smallSize);
+      assert.fail("Expected If-Match failure");
+    } catch (err: any) {
+      assert.strictEqual(err.statusCode, 412);
+    }
+    properties = await pageBlobClient.getProperties();
+    assert.strictEqual(properties.contentLength, largeSize);
+    assert.strictEqual(properties.blobSequenceNumber, 2);
+    assert.strictEqual(properties.contentType, "image/png");
+
+    const shrinkFailClient = getPageBlobClientWithRawHeaders(containerName, blobName, [
+      { key: "x-ms-sequence-number-action", value: "update" }
+    ]);
+    try {
+      await shrinkFailClient.resize(smallSize);
+      assert.fail("Expected missing sequence number");
+    } catch (err: any) {
+      assert.strictEqual(err.statusCode, 400);
+    }
+    properties = await pageBlobClient.getProperties();
+    assert.strictEqual(properties.contentLength, largeSize);
+    const ranges = await pageBlobClient.getPageRanges(0, largeSize - 1);
+    assert.ok(ranges.pageRange!.length > 0);
+  });
+
+  it("rejects malformed x-ms-blob-sequence-number on resize @loki", async () => {
+    await pageBlobClient.create(1024, { blobSequenceNumber: 0 });
+
+    for (const badSequence of ["abc", "9junk"]) {
+      const client = getPageBlobClientWithRawHeaders(containerName, blobName, [
+        { key: "x-ms-sequence-number-action", value: "update" },
+        { key: "x-ms-blob-sequence-number", value: badSequence }
+      ]);
+      try {
+        await client.resize(2048);
+        assert.fail(`Expected failure for sequence number ${badSequence}`);
+      } catch (err: any) {
+        assert.strictEqual(err.statusCode, 400);
+        assert.strictEqual(err.code, "InvalidHeaderValue");
+      }
+    }
+  });
+
+  it("rejects invalid blob content MD5 on combined resize @loki", async () => {
+    await pageBlobClient.create(1024, {
+      blobHTTPHeaders: {
+        blobContentType: "text/plain",
+        blobContentMD5: await getMD5FromString("\u0000".repeat(1024))
+      }
+    });
+
+    for (const badMd5 of ["%%%", "YQ=="]) {
+      const client = getPageBlobClientWithRawHeaders(containerName, blobName, [
+        { key: "x-ms-blob-content-md5", value: badMd5 }
+      ]);
+      try {
+        await client.resize(2048);
+        assert.fail(`Expected failure for MD5 ${badMd5}`);
+      } catch (err: any) {
+        assert.strictEqual(err.statusCode, 400);
+        assert.strictEqual(err.code, "InvalidMd5");
+      }
+    }
+
+    const properties = await pageBlobClient.getProperties();
+    assert.strictEqual(properties.contentLength, 1024);
+    assert.strictEqual(properties.contentType, "text/plain");
+  });
+
   it("updateSequenceNumber @loki", async () => {
     await pageBlobClient.create(1024);
     let propertiesResponse = await pageBlobClient.getProperties();

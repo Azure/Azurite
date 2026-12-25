@@ -27,6 +27,8 @@ import {
 } from "../utils/constants";
 import {
   deserializeBlobHTTPHeadersFromRequest,
+  optionsIncludeBlobHTTPHeaders,
+  parseBlobSequenceNumberHeader,
   deserializePageBlobRangeHeader,
   deserializeRangeHeader,
   getBlobTagsCount,
@@ -272,10 +274,11 @@ export default class BlobHandler extends BaseHandler implements IBlobHandler {
     const sequenceNumber = context.request!.getHeader(
       HeaderConstants.X_MS_BLOB_SEQUENCE_NUMBER
     );
-    const blobHTTPHeaders =
-      options.blobHTTPHeaders !== undefined
-        ? options.blobHTTPHeaders
-        : deserializeBlobHTTPHeadersFromRequest(context);
+    const blobHTTPHeaders = optionsIncludeBlobHTTPHeaders(
+      options.blobHTTPHeaders
+    )
+      ? options.blobHTTPHeaders
+      : deserializeBlobHTTPHeadersFromRequest(context);
 
     let res!: Models.BlobPropertiesInternal;
 
@@ -290,7 +293,9 @@ export default class BlobHandler extends BaseHandler implements IBlobHandler {
         container,
         blob,
         sequenceNumberAction.toLowerCase() as Models.SequenceNumberActionType,
-        sequenceNumber === undefined ? undefined : parseInt(sequenceNumber, 10),
+        sequenceNumber === undefined
+          ? undefined
+          : parseBlobSequenceNumberHeader(context, sequenceNumber),
         options.leaseAccessConditions,
         options.modifiedAccessConditions
       );

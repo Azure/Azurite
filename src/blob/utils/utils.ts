@@ -540,6 +540,49 @@ const BLOB_HTTP_HEADER_SERIALIZED_NAMES: Record<
 };
 
 /**
+ * Returns true when deserialized Set Blob Properties options include at least one
+ * HTTP header value. The generated deserializer may supply a BlobHTTPHeaders object
+ * whose fields are all undefined when no property headers were sent.
+ */
+export function optionsIncludeBlobHTTPHeaders(
+  blobHTTPHeaders: Models.BlobHTTPHeaders | undefined
+): boolean {
+  if (blobHTTPHeaders === undefined) {
+    return false;
+  }
+
+  return BLOB_HTTP_HEADER_REQUEST_NAMES.some(
+    (propertyName) => blobHTTPHeaders[propertyName] !== undefined
+  );
+}
+
+/**
+ * Parses x-ms-blob-sequence-number from the raw header string.
+ * Rejects partial parses (for example "9junk") and non-integer values.
+ */
+export function parseBlobSequenceNumberHeader(
+  context: Context,
+  value: string
+): number {
+  if (!/^(0|[1-9]\d*)$/.test(value)) {
+    throw StorageErrorFactory.getInvalidHeaderValue(context.contextId!, {
+      HeaderName: HeaderConstants.X_MS_BLOB_SEQUENCE_NUMBER,
+      HeaderValue: value
+    });
+  }
+
+  const sequenceNumber = Number(value);
+  if (!Number.isSafeInteger(sequenceNumber)) {
+    throw StorageErrorFactory.getInvalidHeaderValue(context.contextId!, {
+      HeaderName: HeaderConstants.X_MS_BLOB_SEQUENCE_NUMBER,
+      HeaderValue: value
+    });
+  }
+
+  return sequenceNumber;
+}
+
+/**
  * Returns true when the request includes at least one Set Blob Properties HTTP header.
  */
 export function requestIncludesBlobHTTPHeaders(context: Context): boolean {
@@ -572,7 +615,10 @@ export function deserializeBlobHTTPHeadersFromRequest(
     }
 
     if (propertyName === "blobContentMD5") {
-      blobHTTPHeaders.blobContentMD5 = decodeBase64HeaderValue(headerValue);
+      if (!isValidMd5Header(headerValue)) {
+        throw StorageErrorFactory.getInvalidMd5(context.contextId!);
+      }
+      blobHTTPHeaders.blobContentMD5 = decodeChecksumHeader(headerValue)!;
     } else {
       blobHTTPHeaders[propertyName] = headerValue;
     }

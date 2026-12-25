@@ -10,12 +10,14 @@ import ILogger from "../generated/utils/ILogger";
 import BlobLeaseAdapter from "../lease/BlobLeaseAdapter";
 import BlobWriteLeaseValidator from "../lease/BlobWriteLeaseValidator";
 import IBlobMetadataStore, {
-  BlobModel
+  BlobModel,
+  PageBlobPropertyUpdates
 } from "../persistence/IBlobMetadataStore";
 import { BLOB_API_VERSION, HeaderConstants } from "../utils/constants";
 import {
   computeAndValidateTransactionalChecksums,
   deserializeBlobHTTPHeadersFromRequest,
+  parseBlobSequenceNumberHeader,
   deserializePageBlobRangeHeader,
   getTagsFromString
 } from "../utils/utils";
@@ -453,24 +455,19 @@ export default class PageBlobHandler extends BaseHandler
       );
     }
 
-    let res = await this.metadataStore.resizePageBlob(
+    const updates = this.collectPageBlobPropertyUpdates(
+      context,
+      { blobContentLength },
+      { resize: true }
+    );
+    const res = await this.metadataStore.setPageBlobProperties(
       context,
       accountName,
       containerName,
       blobName,
-      blobContentLength,
+      updates,
       options.leaseAccessConditions,
       options.modifiedAccessConditions
-    );
-
-    res = await this.applyAdditionalPageBlobSetProperties(
-      context,
-      accountName,
-      containerName,
-      blobName,
-      options,
-      { resize: true },
-      res
     );
 
     const response: Models.PageBlobResizeResponse = {
@@ -498,25 +495,22 @@ export default class PageBlobHandler extends BaseHandler
     const blobName = blobCtx.blob!;
     const date = blobCtx.startTime!;
 
-    let res = await this.metadataStore.updateSequenceNumber(
+    const updates = this.collectPageBlobPropertyUpdates(
+      context,
+      {
+        sequenceNumberAction,
+        blobSequenceNumber: options.blobSequenceNumber
+      },
+      { sequenceNumber: true }
+    );
+    const res = await this.metadataStore.setPageBlobProperties(
       context,
       accountName,
       containerName,
       blobName,
-      sequenceNumberAction,
-      options.blobSequenceNumber,
+      updates,
       options.leaseAccessConditions,
       options.modifiedAccessConditions
-    );
-
-    res = await this.applyAdditionalPageBlobSetProperties(
-      context,
-      accountName,
-      containerName,
-      blobName,
-      options,
-      { sequenceNumber: true },
-      res
     );
 
     const response: Models.PageBlobUpdateSequenceNumberResponse = {
@@ -545,20 +539,14 @@ export default class PageBlobHandler extends BaseHandler
    * Set Blob Properties on page blobs may combine resize, sequence number, and HTTP headers.
    * Dispatch picks one operation; apply any remaining property groups from the request.
    */
-  private async applyAdditionalPageBlobSetProperties(
+  private collectPageBlobPropertyUpdates(
     context: Context,
-    accountName: string,
-    containerName: string,
-    blobName: string,
-    options:
-      | Models.PageBlobResizeOptionalParams
-      | Models.PageBlobUpdateSequenceNumberOptionalParams,
-    skip: { resize?: boolean; sequenceNumber?: boolean; httpHeaders?: boolean },
-    current: Models.BlobPropertiesInternal
-  ): Promise<Models.BlobPropertiesInternal> {
-    let res = current;
+    primary: PageBlobPropertyUpdates,
+    skip: { resize?: boolean; sequenceNumber?: boolean; httpHeaders?: boolean }
+  ): PageBlobPropertyUpdates {
+    const updates: PageBlobPropertyUpdates = { ...primary };
 
-    if (!skip.resize) {
+    if (!skip.resize && updates.blobContentLength === undefined) {
       const blobContentLengthHeader = context.request!.getHeader(
         HeaderConstants.X_MS_BLOB_CONTENT_LENGTH
       );
@@ -570,19 +558,11 @@ export default class PageBlobHandler extends BaseHandler
             "x-ms-blob-content-length must be aligned to a 512-byte boundary for Page Blob Resize request."
           );
         }
-        res = await this.metadataStore.resizePageBlob(
-          context,
-          accountName,
-          containerName,
-          blobName,
-          length,
-          options.leaseAccessConditions,
-          options.modifiedAccessConditions
-        );
+        updates.blobContentLength = length;
       }
     }
 
-    if (!skip.sequenceNumber) {
+    if (!skip.sequenceNumber && updates.sequenceNumberAction === undefined) {
       const sequenceNumberAction = context.request!.getHeader(
         HeaderConstants.X_MS_SEQUENCE_NUMBER_ACTION
       );
@@ -590,36 +570,21 @@ export default class PageBlobHandler extends BaseHandler
         const sequenceNumber = context.request!.getHeader(
           HeaderConstants.X_MS_BLOB_SEQUENCE_NUMBER
         );
-        res = await this.metadataStore.updateSequenceNumber(
-          context,
-          accountName,
-          containerName,
-          blobName,
-          sequenceNumberAction.toLowerCase() as Models.SequenceNumberActionType,
+        updates.sequenceNumberAction = sequenceNumberAction.toLowerCase() as Models.SequenceNumberActionType;
+        updates.blobSequenceNumber =
           sequenceNumber === undefined
             ? undefined
-            : parseInt(sequenceNumber, 10),
-          options.leaseAccessConditions,
-          options.modifiedAccessConditions
-        );
+            : parseBlobSequenceNumberHeader(context, sequenceNumber);
       }
     }
 
     if (!skip.httpHeaders) {
       const blobHTTPHeaders = deserializeBlobHTTPHeadersFromRequest(context);
       if (blobHTTPHeaders !== undefined) {
-        res = await this.metadataStore.setBlobHTTPHeaders(
-          context,
-          accountName,
-          containerName,
-          blobName,
-          options.leaseAccessConditions,
-          blobHTTPHeaders,
-          options.modifiedAccessConditions
-        );
+        updates.blobHTTPHeaders = blobHTTPHeaders;
       }
     }
 
-    return res;
+    return updates;
   }
 }
