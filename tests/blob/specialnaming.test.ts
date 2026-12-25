@@ -463,11 +463,12 @@ describe("SpecialNaming", () => {
       credential
     );
 
-  const getSAS = (blobName?: string) =>
+  const getSAS = (blobName?: string, snapshotTime?: string) =>
     generateBlobSASQueryParameters(
       {
         containerName,
         blobName,
+        snapshotTime,
         permissions: BlobSASPermissions.parse("r"),
         expiresOn: new Date(Date.now() + 60 * 60 * 1000)
       },
@@ -545,6 +546,55 @@ describe("SpecialNaming", () => {
 
     await (await copy.beginCopyFromURL(source)).pollUntilDone();
     assert.strictEqual((await copy.downloadToBuffer()).toString(), "b");
+  });
+
+  it("Should check a copy source SAS against the blob that the copy reads @loki @sql", async () => {
+    const prefix = getUniqueName("copysas");
+    for (const name of ["a/b", "b"]) {
+      await containerClient
+        .getBlockBlobClient(`${prefix}/${name}`)
+        .upload(name, name.length);
+    }
+    const copy = containerClient.getBlobClient(`${prefix}-copy`);
+
+    for (const [path, read, other] of [
+      ["a/.../../b", "b", "a/b"],
+      ["a%2F...%2F..%2Fb", "b", "a/b"],
+      ["a./b", "a/b", "b"]
+    ]) {
+      const source = `${containerClient.url}/${prefix}/${path}`;
+      await assert.rejects(
+        copy.beginCopyFromURL(`${source}?${getSAS(`${prefix}/${other}`)}`),
+        { statusCode: 403, code: "CannotVerifyCopySource" }
+      );
+      assert.strictEqual(await copy.exists(), false);
+
+      const poller = await copy.beginCopyFromURL(
+        `${source}?${getSAS(`${prefix}/${read}`)}`
+      );
+      await poller.pollUntilDone();
+      assert.strictEqual((await copy.downloadToBuffer()).toString(), read);
+      await copy.delete();
+    }
+  });
+
+  it("Should keep the snapshot of a copy source that is not normalized @loki @sql", async () => {
+    const prefix = getUniqueName("copysnapshot");
+    const normalized = `${prefix}/b c+%/é`;
+    const client = containerClient.getBlockBlobClient(normalized);
+    await client.upload("v1", 2);
+    const { snapshot } = await client.createSnapshot();
+    await client.upload("v2", 2);
+
+    const name = encodeURIComponent(`${prefix}/x/../b c+%./é.`);
+    const copy = containerClient.getBlobClient(`${prefix}-copy`);
+    const poller = await copy.beginCopyFromURL(
+      `${containerClient.url}/${name}?snapshot=${encodeURIComponent(
+        snapshot!
+      )}&${getSAS(normalized, snapshot)}`
+    );
+    await poller.pollUntilDone();
+    assert.strictEqual((await copy.downloadToBuffer()).toString(), "v1");
   });
 
   it("Should resolve literal dot segments in a synchronous copy source @loki", async () => {

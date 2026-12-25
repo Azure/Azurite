@@ -317,6 +317,23 @@ function normalizePathSegments(segments: string[]): string[] {
 }
 
 /**
+ * Whether a host name carries the account, like "account.blob.localhost", so
+ * that the URL path does not. If hostname is not an IP address or a known host
+ * name, and has a dot inside, we assume user wants to access emulator with a
+ * production-like URL.
+ *
+ * @param {string} hostname
+ * @returns {boolean}
+ */
+export function isProductStyleHostName(hostname: string): boolean {
+  return (
+    !IP_REGEX.test(hostname) &&
+    !NO_ACCOUNT_HOST_NAMES.has(hostname.toLowerCase()) &&
+    hostname.indexOf(".") > 0
+  );
+}
+
+/**
  * Extract storage account, container, and blob from URL path.
  *
  * Azure normalizes the path of a request twice: between its literal slashes,
@@ -347,16 +364,8 @@ export function extractStoragePartsFromPath(
   let blob;
   let isSecondary = false;
 
-  const isIPAddress = IP_REGEX.test(hostname);
-  const isNoAccountHostName = NO_ACCOUNT_HOST_NAMES.has(hostname.toLowerCase());
-  const firstDotIndex = hostname.indexOf(".");
-  // If hostname is not an IP address or a known host name, and has a dot inside,
-  // we assume user wants to access emulator with a production-like URL.
   const isProductStyleUrl =
-    !disableProductStyleUrl &&
-    !isIPAddress &&
-    !isNoAccountHostName &&
-    firstDotIndex > 0;
+    !disableProductStyleUrl && isProductStyleHostName(hostname);
 
   if (resolveLiteral) {
     // Keep the empty segment before the starting "/", and the account
@@ -372,10 +381,7 @@ export function extractStoragePartsFromPath(
 
   let urlPartIndex = 0;
   if (isProductStyleUrl) {
-    account = hostname.substring(
-      0,
-      firstDotIndex
-    );
+    account = hostname.substring(0, hostname.indexOf("."));
   } else {
     account = parts[urlPartIndex++];
   }

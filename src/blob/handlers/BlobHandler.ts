@@ -15,7 +15,10 @@ import Context from "../generated/Context";
 import IBlobHandler from "../generated/handlers/IBlobHandler";
 import ILogger from "../generated/utils/ILogger";
 import { parseXML } from "../generated/utils/xml";
-import { extractStoragePartsFromPath } from "../middlewares/blobStorageContext.middleware";
+import {
+  extractStoragePartsFromPath,
+  isProductStyleHostName
+} from "../middlewares/blobStorageContext.middleware";
 import IBlobMetadataStore, {
   BlobModel
 } from "../persistence/IBlobMetadataStore";
@@ -706,7 +709,17 @@ export default class BlobHandler extends BaseHandler implements IBlobHandler {
 
     const sig = url.searchParams.get("sig");
     if ((sourceAccount !== blobCtx.account) || (sig !== null)) {
-      await this.validateCopySource(copySource, sourceAccount, context);
+      await this.validateCopySource(
+        this.getNormalizedCopySource(
+          url,
+          sourceAccount,
+          sourceContainer,
+          sourceBlob,
+          blobCtx.disableProductStyleUrl
+        ),
+        sourceAccount,
+        context
+      );
     }
 
     // Preserve metadata key case
@@ -934,7 +947,17 @@ export default class BlobHandler extends BaseHandler implements IBlobHandler {
     }
 
     if (sourceAccount !== blobCtx.account) {
-      await this.validateCopySource(copySource, sourceAccount, context);
+      await this.validateCopySource(
+        this.getNormalizedCopySource(
+          url,
+          sourceAccount,
+          sourceContainer,
+          sourceBlob,
+          blobCtx.disableProductStyleUrl
+        ),
+        sourceAccount,
+        context
+      );
     }
 
     // Specifying x-ms-copy-source-tag-option as COPY and x-ms-tags will result in error
@@ -1442,6 +1465,28 @@ export default class BlobHandler extends BaseHandler implements IBlobHandler {
   private getRawPath(copySource: string): string {
     const match = /^[^:/?#]+:\/\/[^/?#]*([^?#]*)/.exec(copySource);
     return match ? match[1] : new URL(copySource).pathname;
+  }
+
+  /**
+   * The URL of the blob that a copy reads, with the query of the copy source,
+   * such as its shared access signature. Requesting the copy source as given
+   * could validate access to another blob, since a request path is normalized
+   * differently. The encoded slashes keep the path from changing again.
+   */
+  private getNormalizedCopySource(
+    copySource: URL,
+    account: string,
+    container: string,
+    blob: string,
+    disableProductStyleUrl?: boolean
+  ): string {
+    const url = new URL(copySource.href);
+    const parts = [container, blob];
+    if (disableProductStyleUrl || !isProductStyleHostName(url.hostname)) {
+      parts.unshift(account);
+    }
+    url.pathname = `/${parts.map(encodeURIComponent).join("/")}`;
+    return url.href;
   }
 
   private NewUriFromCopySource(copySource: string, context: Context): URL {
