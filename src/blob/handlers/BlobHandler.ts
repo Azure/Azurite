@@ -677,7 +677,12 @@ export default class BlobHandler extends BaseHandler implements IBlobHandler {
       sourceAccount,
       sourceContainer,
       sourceBlob
-    ] = extractStoragePartsFromPath(url.hostname, url.pathname, blobCtx.disableProductStyleUrl);
+    ] = extractStoragePartsFromPath(
+      url.hostname,
+      this.getRawPath(copySource),
+      blobCtx.disableProductStyleUrl,
+      false
+    );
     const snapshot = url.searchParams.get("snapshot") || "";
     const versionId = url.searchParams.get("versionid") || "";
 
@@ -1428,6 +1433,15 @@ export default class BlobHandler extends BaseHandler implements IBlobHandler {
     };
 
     return response;
+  }
+
+  /**
+   * The path of a copy source as the client sent it. URL.pathname has its dot
+   * segments resolved, which Azure does not do for an asynchronous copy.
+   */
+  private getRawPath(copySource: string): string {
+    const match = /^[^:/?#]+:\/\/[^/?#]*([^?#]*)/.exec(copySource);
+    return match ? match[1] : new URL(copySource).pathname;
   }
 
   private NewUriFromCopySource(copySource: string, context: Context): URL {

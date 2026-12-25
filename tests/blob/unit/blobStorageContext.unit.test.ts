@@ -42,8 +42,52 @@ describe("extractStoragePartsFromPath", () => {
     ["a%20.", "a "],
     ["a/..%20/b", "a/.. /b"],
     ["a/%20../b", "a/ /b"],
-    ["a%EF%BC%8E", "a\uFF0E"]
+    ["a%EF%BC%8E", "a\uFF0E"],
+    ["a/.../../b", "a/b"],
+    ["a/.../%2E%2E/b", "a/b"],
+    ["a/%2E%2E%2E/%2E%2E/b", "a/b"],
+    ["a/b/.../../c", "a/b/c"],
+    ["a/.../.../../b", "a/b"],
+    ["a/.../../../b", "b"],
+    ["a/.../..", "a/"],
+    ["a//.../../b", "a//b"],
+    ["x./.../../b", "x/b"],
+    ["a%2F...%2F..%2Fb", "b"],
+    ["a%5C...%5C..%5Cb", "b"],
+    ["a/.../..%2Fb", "b"],
+    ["a/...%2F../b", "b"],
+    ["a/b%2F../../c", "a/c"],
+    ["a/b%2Fc/../d", "a/d"],
+    ["a/..%2Fb/.../../c", "b/c"]
   ];
+
+  // The same for the source of an asynchronous Copy Blob.
+  const copySourceNames: [string, string][] = [
+    ["a/../b", "b"],
+    ["a./b", "a/b"],
+    ["a/.../../b", "b"],
+    ["a/%2E%2E%2E/%2E%2E/b", "b"],
+    ["a%2F...%2F..%2Fb", "b"],
+    ["a/b/.../../c", "a/c"],
+    ["a//.../../b", "a/b"],
+    ["a/b%2F../../c", "c"],
+    ["a/b%2Fc/../d", "a/b/d"],
+    ["a/..%2Fb/.../../c", "c"]
+  ];
+
+  for (const [path, name] of copySourceNames) {
+    it(`Should name the copy source "${name}" for path "${path}" @loki @sql`, () => {
+      assert.deepStrictEqual(
+        extractStoragePartsFromPath(
+          "127.0.0.1",
+          `/account/container/${path}`,
+          undefined,
+          false
+        ),
+        ["account", "container", name, false]
+      );
+    });
+  }
 
   for (const [path, name] of names) {
     it(`Should name the blob "${name}" for path "${path}" @loki @sql`, () => {

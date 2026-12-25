@@ -253,6 +253,36 @@ export function blobStorageContextMiddleware(
 }
 
 /**
+ * Resolve the "." and ".." segments between the literal slashes of a URL path,
+ * where a dot can be encoded as "%2E" but a slash as "%2F" separates nothing.
+ * Other segments of only dots, such as "...", are ordinary ones here.
+ *
+ * @param {string} path
+ * @param {number} keep Number of leading segments that ".." cannot remove
+ * @returns {string}
+ */
+function resolveLiteralDotSegments(path: string, keep: number): string {
+  const segments = path.split("/");
+  const resolved: string[] = [];
+
+  segments.forEach((segment, index) => {
+    const decoded = segment.replace(/%2e/gi, ".");
+    if (decoded !== "." && decoded !== "..") {
+      resolved.push(segment);
+      return;
+    }
+    if (decoded === ".." && resolved.length > keep) {
+      resolved.pop();
+    }
+    if (index === segments.length - 1) {
+      resolved.push("");
+    }
+  });
+
+  return resolved.join("/");
+}
+
+/**
  * Normalize the container and blob segments of a decoded URL path like Azure
  * Storage does. ".." removes the segment before it, which can be the container.
  * Any other segment loses its trailing dots, and is dropped when it has nothing
@@ -289,13 +319,23 @@ function normalizePathSegments(segments: string[]): string[] {
 /**
  * Extract storage account, container, and blob from URL path.
  *
+ * Azure normalizes the path of a request twice: between its literal slashes,
+ * and again once it is decoded. The order shows in "a/.../../b", which names
+ * "a/b", while "a%2F...%2F..%2Fb" names "b". The source of an asynchronous Copy
+ * Blob is only normalized decoded, so there both name "b".
+ *
+ * @param {string} hostname
  * @param {string} path
+ * @param {boolean} [disableProductStyleUrl]
+ * @param {boolean} [resolveLiteral=true] Whether to normalize between the
+ *   literal slashes first, as for a request
  * @returns {([string | undefined, string | undefined, string | undefined, boolean | undefined])}
  */
 export function extractStoragePartsFromPath(
   hostname: string,
   path: string,
   disableProductStyleUrl?: boolean,
+  resolveLiteral: boolean = true
 ): [
   string | undefined,
   string | undefined,
@@ -307,6 +347,22 @@ export function extractStoragePartsFromPath(
   let blob;
   let isSecondary = false;
 
+  const isIPAddress = IP_REGEX.test(hostname);
+  const isNoAccountHostName = NO_ACCOUNT_HOST_NAMES.has(hostname.toLowerCase());
+  const firstDotIndex = hostname.indexOf(".");
+  // If hostname is not an IP address or a known host name, and has a dot inside,
+  // we assume user wants to access emulator with a production-like URL.
+  const isProductStyleUrl =
+    !disableProductStyleUrl &&
+    !isIPAddress &&
+    !isNoAccountHostName &&
+    firstDotIndex > 0;
+
+  if (resolveLiteral) {
+    // Keep the empty segment before the starting "/", and the account
+    path = resolveLiteralDotSegments(path, isProductStyleUrl ? 1 : 2);
+  }
+
   const decodedPath = decodeURIComponent(path);
   const normalizedPath = decodedPath.startsWith("/")
     ? decodedPath.substr(1)
@@ -315,12 +371,7 @@ export function extractStoragePartsFromPath(
   const parts = normalizedPath.split("/");
 
   let urlPartIndex = 0;
-  const isIPAddress = IP_REGEX.test(hostname);
-  const isNoAccountHostName = NO_ACCOUNT_HOST_NAMES.has(hostname.toLowerCase());
-  const firstDotIndex = hostname.indexOf(".");
-  // If hostname is not an IP address or a known host name, and has a dot inside,
-  // we assume user wants to access emulator with a production-like URL.
-  if (!disableProductStyleUrl &&!isIPAddress && !isNoAccountHostName && firstDotIndex > 0) {
+  if (isProductStyleUrl) {
     account = hostname.substring(
       0,
       firstDotIndex

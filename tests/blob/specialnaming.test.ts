@@ -1,4 +1,5 @@
 import * as dns from "dns";
+import * as http from "http";
 
 import {
   BlobSASPermissions,
@@ -449,6 +450,50 @@ describe("SpecialNaming", () => {
     assert.notDeepEqual(response.segment.blobItems.length, 0);
   });
 
+  const credential = new StorageSharedKeyCredential(
+    EMULATOR_ACCOUNT_NAME,
+    EMULATOR_ACCOUNT_KEY
+  );
+
+  // Clients resolve a literal "a/../b" before they send it, so encode the
+  // slashes to have the server receive the name that is not normalized.
+  const getEncodedBlobClient = (name: string) =>
+    new BlockBlobClient(
+      `${containerClient.url}/${encodeURIComponent(name)}`,
+      credential
+    );
+
+  const getSAS = (blobName?: string) =>
+    generateBlobSASQueryParameters(
+      {
+        containerName,
+        blobName,
+        permissions: BlobSASPermissions.parse("r"),
+        expiresOn: new Date(Date.now() + 60 * 60 * 1000)
+      },
+      credential
+    ).toString();
+
+  // Send the path as given, unlike fetch() and the SDK.
+  const getRaw = (path: string, sas: string) =>
+    new Promise<{ status?: number; body: string }>((resolve, reject) => {
+      http
+        .get(
+          {
+            host: server.config.host,
+            port: server.config.port,
+            path: `/${EMULATOR_ACCOUNT_NAME}/${containerName}/${path}?${sas}`,
+            agent: false
+          },
+          (res) => {
+            let body = "";
+            res.on("data", (chunk) => (body += chunk));
+            res.on("end", () => resolve({ status: res.statusCode, body }));
+          }
+        )
+        .on("error", reject);
+    });
+
   it("Should normalize dot segments and trailing dots in blob names @loki @sql", async () => {
     const prefix = getUniqueName("dots");
     for (const [name, normalized] of [
@@ -457,7 +502,7 @@ describe("SpecialNaming", () => {
       ["d.", "d"],
       ["e./f..", "e/f"]
     ]) {
-      const client = containerClient.getBlockBlobClient(`${prefix}/${name}`);
+      const client = getEncodedBlobClient(`${prefix}/${name}`);
       await client.upload(name, name.length);
 
       const names: string[] = [];
@@ -480,8 +525,48 @@ describe("SpecialNaming", () => {
     }
   });
 
+  it("Should resolve literal dot segments in a request but not in an asynchronous copy source @loki @sql", async () => {
+    const prefix = getUniqueName("literal");
+    for (const name of ["a/b", "b"]) {
+      await containerClient
+        .getBlockBlobClient(`${prefix}/${name}`)
+        .upload(name, name.length);
+    }
+    const path = `${prefix}/a/.../../b`;
+    const sas = getSAS();
+
+    assert.deepStrictEqual(await getRaw(path, sas), {
+      status: 200,
+      body: "a/b"
+    });
+
+    const source = `${containerClient.url}/${path}`;
+    const copy = containerClient.getBlockBlobClient(`${prefix}-copy`);
+
+    await (await copy.beginCopyFromURL(source)).pollUntilDone();
+    assert.strictEqual((await copy.downloadToBuffer()).toString(), "b");
+  });
+
+  it("Should resolve literal dot segments in a synchronous copy source @loki", async () => {
+    const prefix = getUniqueName("sync");
+    for (const name of ["a/b", "b"]) {
+      await containerClient
+        .getBlockBlobClient(`${prefix}/${name}`)
+        .upload(name, name.length);
+    }
+    const source = `${containerClient.url}/${prefix}/a/.../../b?${getSAS()}`;
+
+    const copied = containerClient.getBlockBlobClient(`${prefix}-copied`);
+    await copied.syncCopyFromURL(source);
+    assert.strictEqual((await copied.downloadToBuffer()).toString(), "a/b");
+
+    const uploaded = containerClient.getBlockBlobClient(`${prefix}-uploaded`);
+    await uploaded.syncUploadFromURL(source);
+    assert.strictEqual((await uploaded.downloadToBuffer()).toString(), "a/b");
+  });
+
   it("Should refuse a blob path that normalizes to no blob name @loki @sql", async () => {
-    const client = containerClient.getBlockBlobClient("a/..");
+    const client = getEncodedBlobClient("a/..");
     await assert.rejects(client.upload("", 0), { statusCode: 400 });
     await assert.rejects(client.delete(), { statusCode: 400 });
     assert.ok(await containerClient.exists());
@@ -491,25 +576,12 @@ describe("SpecialNaming", () => {
     const prefix = getUniqueName("sas");
     await containerClient.getBlockBlobClient(`${prefix}/b`).upload("hello", 5);
 
-    const get = async (signedName: string) => {
-      const sas = generateBlobSASQueryParameters(
-        {
-          containerName,
-          blobName: signedName,
-          permissions: BlobSASPermissions.parse("r"),
-          expiresOn: new Date(Date.now() + 60 * 60 * 1000)
-        },
-        new StorageSharedKeyCredential(
-          EMULATOR_ACCOUNT_NAME,
-          EMULATOR_ACCOUNT_KEY
-        )
-      );
-      const { url } = containerClient.getBlobClient(`${prefix}/a/../b`);
-      return (await fetch(`${url}?${sas}`)).status;
-    };
-
-    assert.strictEqual(await get(`${prefix}/b`), 200);
-    assert.strictEqual(await get(`${prefix}/a/../b`), 403);
+    for (const path of [`${prefix}/a/../b`, `${prefix}%2Fa%2F..%2Fb`]) {
+      const signed = await getRaw(path, getSAS(`${prefix}/b`));
+      assert.deepStrictEqual(signed, { status: 200, body: "hello" });
+      const other = await getRaw(path, getSAS(`${prefix}/a/../b`));
+      assert.strictEqual(other.status, 403);
+    }
   });
 
   it(`Should work with production style URL when ${productionStyleHostName} is resolvable`, async () => {
