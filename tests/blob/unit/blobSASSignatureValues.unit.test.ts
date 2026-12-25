@@ -321,4 +321,154 @@ describe("Blob SAS signature values unit tests", () => {
     );
     assert.strictEqual(lines[18], "bs");
   });
+
+  // The fields between the signed key and the cache-control override, which
+  // differ by version. The rest of the string-to-sign is the same in all five.
+  const udkMiddleFields: {
+    [version: string]: (resource: string, timestamp: string) => string[];
+  } = {
+    "2018-11-09": (resource, timestamp) => [
+      "10.0.0.1",
+      "https",
+      "2018-11-09",
+      resource,
+      timestamp
+    ],
+    "2020-02-10": (resource, timestamp) => [
+      "", // preauthorizedAgentObjectId
+      "", // agentObjectId
+      "", // correlationId
+      "10.0.0.1",
+      "https",
+      "2020-02-10",
+      resource,
+      timestamp
+    ],
+    "2020-12-06": (resource, timestamp) => [
+      "", // preauthorizedAgentObjectId
+      "", // agentObjectId
+      "", // correlationId
+      "10.0.0.1",
+      "https",
+      "2020-12-06",
+      resource,
+      timestamp,
+      "scope-a"
+    ],
+    "2025-07-05": (resource, timestamp) => [
+      "", // preauthorizedAgentObjectId
+      "", // agentObjectId
+      "", // correlationId
+      "delegated-tid",
+      "delegated-oid",
+      "10.0.0.1",
+      "https",
+      "2025-07-05",
+      resource,
+      timestamp,
+      "scope-a"
+    ],
+    "2026-04-06": (resource, timestamp) => [
+      "", // preauthorizedAgentObjectId
+      "", // agentObjectId
+      "", // correlationId
+      "delegated-tid",
+      "delegated-oid",
+      "10.0.0.1",
+      "https",
+      "2026-04-06",
+      resource,
+      timestamp,
+      "scope-a",
+      "", // requestHeaders (srh)
+      "" // requestQueryParameters (srq)
+    ]
+  };
+
+  userDelegationSASVersions.forEach((version) => {
+    const generate = (resource: BlobSASResourceType, snapshot?: string) =>
+      generateBlobSASSignatureWithUDK(
+        {
+          version,
+          containerName: "container",
+          blobName: "dir/blob.txt",
+          snapshot,
+          permissions: "r",
+          startTime: "2025-01-01T00:00:00Z",
+          expiryTime: "2025-01-02T00:00:00Z",
+          signedObjectId: "oid",
+          signedTenantId: "tid",
+          signedStartsOn: "2025-01-01T01:00:00Z",
+          signedExpiresOn: "2025-01-02T01:00:00Z",
+          signedService: "b",
+          signedVersion: "2018-11-09",
+          delegatedUserTenantId: "delegated-tid",
+          delegatedUserObjectId: "delegated-oid",
+          ipRange: "10.0.0.1",
+          protocol: "https",
+          encryptionScope: "scope-a",
+          cacheControl: "no-cache",
+          contentDisposition: "attachment",
+          contentEncoding: "gzip",
+          contentLanguage: "en-US",
+          contentType: "text/plain"
+        },
+        resource,
+        accountName,
+        key
+      );
+    const expectedFields = (resource: string, timestamp: string) => [
+      "r",
+      "2025-01-01T00:00:00Z",
+      "2025-01-02T00:00:00Z",
+      "/blob/devstoreaccount1/container/dir/blob.txt",
+      "oid",
+      "tid",
+      "2025-01-01T01:00:00Z",
+      "2025-01-02T01:00:00Z",
+      "b",
+      "2018-11-09",
+      ...udkMiddleFields[version](resource, timestamp),
+      "no-cache",
+      "attachment",
+      "gzip",
+      "en-US",
+      "text/plain"
+    ];
+    const first = "2025-01-01T02:00:00.0000001Z";
+    const second = "2025-01-01T02:00:00.0000002Z";
+
+    [
+      { name: "snapshot", resource: BlobSASResourceType.BlobSnapshot, sr: "bs" },
+      { name: "version", resource: BlobSASResourceType.BlobVersion, sr: "bv" }
+    ].forEach(({ name, resource, sr }) => {
+      it(`should sign the blob name and timestamp for a ${version} user delegation ${name} SAS, @loki`, () => {
+        const [signature, stringToSign] = generate(resource, first);
+        assert.deepStrictEqual(
+          stringToSign.split("\n"),
+          expectedFields(sr, first)
+        );
+        assert.strictEqual(
+          signature,
+          createHmac("sha256", key).update(stringToSign, "utf8").digest("base64")
+        );
+
+        const [otherSignature, otherStringToSign] = generate(resource, second);
+        assert.deepStrictEqual(
+          otherStringToSign.split("\n"),
+          expectedFields(sr, second)
+        );
+        assert.notStrictEqual(otherSignature, signature);
+      });
+    });
+
+    it(`should leave the timestamp empty for a ${version} user delegation blob SAS, @loki`, () => {
+      const [signature, stringToSign] = generate(
+        BlobSASResourceType.Blob,
+        first
+      );
+      assert.deepStrictEqual(stringToSign.split("\n"), expectedFields("b", ""));
+      assert.strictEqual(generate(BlobSASResourceType.Blob)[0], signature);
+    });
+  });
 });
