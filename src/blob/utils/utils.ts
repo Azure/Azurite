@@ -1,6 +1,8 @@
 import { createHmac } from "crypto";
 import { createWriteStream, PathLike } from "fs";
 import StorageErrorFactory from "../errors/StorageErrorFactory";
+import * as Models from "../generated/artifacts/models";
+import Context from "../generated/Context";
 import { HeaderConstants, USERDELEGATIONKEY_SIGNING_SEED } from "./constants";
 import { BlobTag, BlobTags } from "@azure/storage-blob";
 import { TagContent } from "../persistence/QueryInterpreter/QueryNodes/IQueryNode";
@@ -514,6 +516,116 @@ function ContainsInvalidTagCharacter(s: string): boolean {
     }
   }
   return false;
+}
+
+const BLOB_HTTP_HEADER_REQUEST_NAMES: Array<keyof Models.BlobHTTPHeaders> = [
+  "blobCacheControl",
+  "blobContentType",
+  "blobContentMD5",
+  "blobContentEncoding",
+  "blobContentLanguage",
+  "blobContentDisposition"
+];
+
+const BLOB_HTTP_HEADER_SERIALIZED_NAMES: Record<
+  keyof Models.BlobHTTPHeaders,
+  string
+> = {
+  blobCacheControl: HeaderConstants.X_MS_BLOB_CACHE_CONTROL,
+  blobContentType: HeaderConstants.X_MS_BLOB_CONTENT_TYPE,
+  blobContentMD5: HeaderConstants.X_MS_BLOB_CONTENT_MD5,
+  blobContentEncoding: HeaderConstants.X_MS_BLOB_CONTENT_ENCODING,
+  blobContentLanguage: HeaderConstants.X_MS_BLOB_CONTENT_LANGUAGE,
+  blobContentDisposition: HeaderConstants.X_MS_BLOB_CONTENT_DISPOSITION
+};
+
+/**
+ * Returns true when deserialized Set Blob Properties options include at least one
+ * HTTP header value. The generated deserializer may supply a BlobHTTPHeaders object
+ * whose fields are all undefined when no property headers were sent.
+ */
+export function optionsIncludeBlobHTTPHeaders(
+  blobHTTPHeaders: Models.BlobHTTPHeaders | undefined
+): boolean {
+  if (blobHTTPHeaders === undefined) {
+    return false;
+  }
+
+  return BLOB_HTTP_HEADER_REQUEST_NAMES.some(
+    (propertyName) => blobHTTPHeaders[propertyName] !== undefined
+  );
+}
+
+/**
+ * Parses x-ms-blob-sequence-number from the raw header string.
+ * Rejects partial parses (for example "9junk") and non-integer values.
+ */
+export function parseBlobSequenceNumberHeader(
+  context: Context,
+  value: string
+): number {
+  if (!/^(0|[1-9]\d*)$/.test(value)) {
+    throw StorageErrorFactory.getInvalidHeaderValue(context.contextId!, {
+      HeaderName: HeaderConstants.X_MS_BLOB_SEQUENCE_NUMBER,
+      HeaderValue: value
+    });
+  }
+
+  const sequenceNumber = BigInt(value);
+  const maxInt64 = 9223372036854775807n;
+  if (sequenceNumber < 0n || sequenceNumber > maxInt64) {
+    throw StorageErrorFactory.getInvalidHeaderValue(context.contextId!, {
+      HeaderName: HeaderConstants.X_MS_BLOB_SEQUENCE_NUMBER,
+      HeaderValue: value
+    });
+  }
+
+  return Number(sequenceNumber);
+}
+
+/**
+ * Returns true when the request includes at least one Set Blob Properties HTTP header.
+ */
+export function requestIncludesBlobHTTPHeaders(context: Context): boolean {
+  return BLOB_HTTP_HEADER_REQUEST_NAMES.some((propertyName) => {
+    return (
+      context.request!.getHeader(
+        BLOB_HTTP_HEADER_SERIALIZED_NAMES[propertyName]
+      ) !== undefined
+    );
+  });
+}
+
+/**
+ * Reads Set Blob Properties HTTP headers from the raw request, if any are present.
+ */
+export function deserializeBlobHTTPHeadersFromRequest(
+  context: Context
+): Models.BlobHTTPHeaders | undefined {
+  if (!requestIncludesBlobHTTPHeaders(context)) {
+    return undefined;
+  }
+
+  const blobHTTPHeaders: Models.BlobHTTPHeaders = {};
+  for (const propertyName of BLOB_HTTP_HEADER_REQUEST_NAMES) {
+    const headerValue = context.request!.getHeader(
+      BLOB_HTTP_HEADER_SERIALIZED_NAMES[propertyName]
+    );
+    if (headerValue === undefined) {
+      continue;
+    }
+
+    if (propertyName === "blobContentMD5") {
+      if (!isValidMd5Header(headerValue)) {
+        throw StorageErrorFactory.getInvalidMd5(context.contextId!);
+      }
+      blobHTTPHeaders.blobContentMD5 = decodeChecksumHeader(headerValue)!;
+    } else {
+      blobHTTPHeaders[propertyName] = headerValue;
+    }
+  }
+
+  return blobHTTPHeaders;
 }
 
 export function toBlobTags(input: TagContent[]): BlobTag[] {

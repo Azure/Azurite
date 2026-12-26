@@ -67,6 +67,7 @@ import IBlobMetadataStore, {
   GetContainerPropertiesResponse,
   GetPageRangeResponse,
   IContainerMetadata,
+  PageBlobPropertyUpdates,
   IExtentChunk,
   PersistencyBlockModel,
   ReleaseBlobLeaseResponse,
@@ -2942,6 +2943,18 @@ export default class SqlBlobMetadataStore implements IBlobMetadataStore {
     leaseAccessConditions?: Models.LeaseAccessConditions,
     modifiedAccessConditions?: Models.ModifiedAccessConditions
   ): Promise<GetPageRangeResponse> {
+    throw new NotImplementedinSQLError(context.contextId);
+  }
+
+  public setPageBlobProperties(
+    context: Context,
+    account: string,
+    container: string,
+    blob: string,
+    updates: PageBlobPropertyUpdates,
+    leaseAccessConditions?: Models.LeaseAccessConditions,
+    modifiedAccessConditions?: Models.ModifiedAccessConditions
+  ): Promise<Models.BlobPropertiesInternal> {
     throw new NotImplementedinSQLError(context.contextId);
   }
 

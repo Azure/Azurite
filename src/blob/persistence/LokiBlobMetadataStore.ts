@@ -62,6 +62,7 @@ import IBlobMetadataStore, {
   GetContainerPropertiesResponse,
   GetPageRangeResponse,
   IBlobAdditionalProperties,
+  PageBlobPropertyUpdates,
   IContainerMetadata,
   IExtentChunk,
   PersistencyBlockModel,
@@ -3374,6 +3375,121 @@ export default class LokiBlobMetadataStore
    * @returns {Promise<Models.BlobProperties>}
    * @memberof LokiBlobMetadataStore
    */
+  public async setPageBlobProperties(
+    context: Context,
+    account: string,
+    container: string,
+    blob: string,
+    updates: PageBlobPropertyUpdates,
+    leaseAccessConditions?: Models.LeaseAccessConditions,
+    modifiedAccessConditions?: Models.ModifiedAccessConditions
+  ): Promise<Models.BlobPropertiesInternal> {
+    const coll = this.db.getCollection(this.BLOBS_COLLECTION);
+    const doc = await this.getBlobWithLeaseUpdated(
+      account,
+      container,
+      blob,
+      undefined,
+      undefined,
+      context,
+      false,
+      true
+    );
+
+    validateWriteConditions(context, modifiedAccessConditions, doc);
+
+    if (!doc) {
+      throw StorageErrorFactory.getBlobNotFound(context.contextId);
+    }
+
+    if (doc.properties.blobType !== Models.BlobType.PageBlob) {
+      throw StorageErrorFactory.getInvalidOperation(
+        context.contextId!,
+        "Set Blob Properties resize or sequence number operations are only supported on page blobs."
+      );
+    }
+
+    const lease = new BlobLeaseAdapter(doc);
+    new BlobWriteLeaseValidator(leaseAccessConditions).validate(lease, context);
+
+    if (updates.sequenceNumberAction !== undefined) {
+      if (doc.properties.blobSequenceNumber === undefined) {
+        doc.properties.blobSequenceNumber = 0;
+      }
+
+      switch (updates.sequenceNumberAction) {
+        case Models.SequenceNumberActionType.Max:
+          if (updates.blobSequenceNumber === undefined) {
+            throw StorageErrorFactory.getInvalidOperation(
+              context.contextId!,
+              "x-ms-blob-sequence-number is required when x-ms-sequence-number-action is set to max."
+            );
+          }
+          doc.properties.blobSequenceNumber = Math.max(
+            doc.properties.blobSequenceNumber,
+            updates.blobSequenceNumber
+          );
+          break;
+        case Models.SequenceNumberActionType.Increment:
+          if (updates.blobSequenceNumber !== undefined) {
+            throw StorageErrorFactory.getInvalidOperation(
+              context.contextId!,
+              "x-ms-blob-sequence-number cannot be provided when x-ms-sequence-number-action is set to increment."
+            );
+          }
+          doc.properties.blobSequenceNumber++;
+          break;
+        case Models.SequenceNumberActionType.Update:
+          if (updates.blobSequenceNumber === undefined) {
+            throw StorageErrorFactory.getInvalidOperation(
+              context.contextId!,
+              "x-ms-blob-sequence-number is required when x-ms-sequence-number-action is set to update."
+            );
+          }
+          doc.properties.blobSequenceNumber = updates.blobSequenceNumber;
+          break;
+        default:
+          throw StorageErrorFactory.getInvalidOperation(
+            context.contextId!,
+            "Unsupported x-ms-sequence-number-action value."
+          );
+      }
+    }
+
+    if (updates.blobContentLength !== undefined) {
+      doc.pageRangesInOrder = doc.pageRangesInOrder || [];
+      if (doc.properties.contentLength! > updates.blobContentLength) {
+        const start = updates.blobContentLength;
+        const end = doc.properties.contentLength! - 1;
+        this.pageBlobRangesManager.clearRange(doc.pageRangesInOrder || [], {
+          start,
+          end
+        });
+      }
+      doc.properties.contentLength = updates.blobContentLength;
+    }
+
+    if (updates.blobHTTPHeaders !== undefined) {
+      const blobHeaders = updates.blobHTTPHeaders;
+      const blobProps = doc.properties;
+      blobProps.cacheControl = blobHeaders.blobCacheControl;
+      blobProps.contentType = blobHeaders.blobContentType;
+      blobProps.contentMD5 = blobHeaders.blobContentMD5;
+      blobProps.contentEncoding = blobHeaders.blobContentEncoding;
+      blobProps.contentLanguage = blobHeaders.blobContentLanguage;
+      blobProps.contentDisposition = blobHeaders.blobContentDisposition;
+      doc.properties = blobProps;
+    }
+
+    doc.properties.lastModified = context.startTime || new Date();
+    doc.properties.etag = newEtag();
+
+    new BlobWriteLeaseSyncer(doc).sync(lease);
+
+    coll.update(doc);
+    return doc.properties;
+  }
+
   public async resizePageBlob(
     context: Context,
     account: string,
