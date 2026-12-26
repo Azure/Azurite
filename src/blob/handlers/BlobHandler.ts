@@ -17,7 +17,8 @@ import ILogger from "../generated/utils/ILogger";
 import { parseXML } from "../generated/utils/xml";
 import { extractStoragePartsFromPath } from "../middlewares/blobStorageContext.middleware";
 import IBlobMetadataStore, {
-  BlobModel
+  BlobModel,
+  PageBlobPropertyUpdates
 } from "../persistence/IBlobMetadataStore";
 import {
   BLOB_API_VERSION,
@@ -274,51 +275,52 @@ export default class BlobHandler extends BaseHandler implements IBlobHandler {
     const sequenceNumber = context.request!.getHeader(
       HeaderConstants.X_MS_BLOB_SEQUENCE_NUMBER
     );
-    const blobHTTPHeaders = optionsIncludeBlobHTTPHeaders(
-      options.blobHTTPHeaders
-    )
-      ? options.blobHTTPHeaders
-      : deserializeBlobHTTPHeadersFromRequest(context);
-
     let res!: Models.BlobPropertiesInternal;
 
     if (sequenceNumberAction !== undefined) {
       this.logger.verbose(
-        "BlobHandler:setHTTPHeaders() Redirect to updateSequenceNumber...",
+        "BlobHandler:setHTTPHeaders() Apply page blob sequence number and HTTP headers together...",
         context.contextId
       );
-      res = await this.metadataStore.updateSequenceNumber(
-        context,
-        account,
-        container,
-        blob,
-        sequenceNumberAction.toLowerCase() as Models.SequenceNumberActionType,
-        sequenceNumber === undefined
-          ? undefined
-          : parseBlobSequenceNumberHeader(context, sequenceNumber),
-        options.leaseAccessConditions,
-        options.modifiedAccessConditions
-      );
-    }
 
-    if (blobHTTPHeaders !== undefined) {
-      res = await this.metadataStore.setBlobHTTPHeaders(
+      const rawBlobHTTPHeaders = deserializeBlobHTTPHeadersFromRequest(context);
+      const updates: PageBlobPropertyUpdates = {
+        sequenceNumberAction:
+          sequenceNumberAction.toLowerCase() as Models.SequenceNumberActionType,
+        blobSequenceNumber:
+          sequenceNumber === undefined
+            ? undefined
+            : parseBlobSequenceNumberHeader(context, sequenceNumber)
+      };
+      if (rawBlobHTTPHeaders !== undefined) {
+        updates.blobHTTPHeaders = rawBlobHTTPHeaders;
+      } else if (optionsIncludeBlobHTTPHeaders(options.blobHTTPHeaders)) {
+        updates.blobHTTPHeaders = options.blobHTTPHeaders;
+      }
+
+      res = await this.metadataStore.setPageBlobProperties(
         context,
         account,
         container,
         blob,
+        updates,
         options.leaseAccessConditions,
-        blobHTTPHeaders,
         options.modifiedAccessConditions
       );
-    } else if (sequenceNumberAction === undefined) {
+    } else {
+      const blobHTTPHeaders = optionsIncludeBlobHTTPHeaders(
+        options.blobHTTPHeaders
+      )
+        ? options.blobHTTPHeaders
+        : deserializeBlobHTTPHeadersFromRequest(context);
+
       res = await this.metadataStore.setBlobHTTPHeaders(
         context,
         account,
         container,
         blob,
         options.leaseAccessConditions,
-        options.blobHTTPHeaders,
+        blobHTTPHeaders ?? options.blobHTTPHeaders,
         options.modifiedAccessConditions
       );
     }

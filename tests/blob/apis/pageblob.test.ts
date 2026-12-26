@@ -2159,6 +2159,64 @@ describe("PageBlobAPIs", () => {
     }
   });
 
+  it("mixed-case sequence action with HTTP headers honors If-Match in setHTTPHeaders path @loki", async () => {
+    await pageBlobClient.create(1024, {
+      blobSequenceNumber: 1,
+      blobHTTPHeaders: { blobContentType: "text/plain" }
+    });
+    const properties = await pageBlobClient.getProperties();
+    const matchingEtag = properties.etag!;
+
+    const mixedCaseClient = getPageBlobClientWithRawHeaders(containerName, blobName, [
+      { key: "x-ms-sequence-number-action", value: "Increment" },
+      { key: "x-ms-blob-content-type", value: "image/png" },
+      { key: "if-match", value: matchingEtag }
+    ]);
+    await mixedCaseClient.setHTTPHeaders({});
+
+    const updated = await pageBlobClient.getProperties();
+    assert.strictEqual(updated.blobSequenceNumber, 2);
+    assert.strictEqual(updated.contentType, "image/png");
+  });
+
+  it("rejects invalid blob content MD5 on setHTTPHeaders sequence action fallback @loki", async () => {
+    await pageBlobClient.create(1024, {
+      blobSequenceNumber: 0,
+      blobHTTPHeaders: { blobContentType: "text/plain" }
+    });
+
+    const client = getPageBlobClientWithRawHeaders(containerName, blobName, [
+      { key: "x-ms-sequence-number-action", value: "Increment" },
+      { key: "x-ms-blob-content-md5", value: "YQ==" }
+    ]);
+    try {
+      await client.setHTTPHeaders({});
+      assert.fail("Expected InvalidMd5 failure");
+    } catch (err: any) {
+      assert.strictEqual(err.statusCode, 400);
+      assert.strictEqual(err.code, "InvalidMd5");
+    }
+
+    const properties = await pageBlobClient.getProperties();
+    assert.strictEqual(properties.blobSequenceNumber, 0);
+    assert.strictEqual(properties.contentType, "text/plain");
+  });
+
+  it("accepts x-ms-blob-sequence-number above MAX_SAFE_INTEGER within Int64 @loki", async () => {
+    const largeSequence = "9007199254740992";
+    await pageBlobClient.create(1024, { blobSequenceNumber: 0 });
+
+    const client = getPageBlobClientWithRawHeaders(containerName, blobName, [
+      { key: "x-ms-sequence-number-action", value: "update" },
+      { key: "x-ms-blob-sequence-number", value: largeSequence }
+    ]);
+    await client.resize(2048);
+
+    const properties = await pageBlobClient.getProperties();
+    assert.strictEqual(properties.contentLength, 2048);
+    assert.strictEqual(properties.blobSequenceNumber, Number(largeSequence));
+  });
+
   it("rejects invalid blob content MD5 on combined resize @loki", async () => {
     await pageBlobClient.create(1024, {
       blobHTTPHeaders: {

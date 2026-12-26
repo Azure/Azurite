@@ -571,15 +571,16 @@ export function parseBlobSequenceNumberHeader(
     });
   }
 
-  const sequenceNumber = Number(value);
-  if (!Number.isSafeInteger(sequenceNumber)) {
+  const sequenceNumber = BigInt(value);
+  const maxInt64 = 9223372036854775807n;
+  if (sequenceNumber < 0n || sequenceNumber > maxInt64) {
     throw StorageErrorFactory.getInvalidHeaderValue(context.contextId!, {
       HeaderName: HeaderConstants.X_MS_BLOB_SEQUENCE_NUMBER,
       HeaderValue: value
     });
   }
 
-  return sequenceNumber;
+  return Number(sequenceNumber);
 }
 
 /**
