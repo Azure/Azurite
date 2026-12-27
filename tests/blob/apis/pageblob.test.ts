@@ -2210,11 +2210,42 @@ describe("PageBlobAPIs", () => {
       { key: "x-ms-sequence-number-action", value: "update" },
       { key: "x-ms-blob-sequence-number", value: largeSequence }
     ]);
-    await client.resize(2048);
+    const updateResponse = await client.resize(2048);
+    assert.strictEqual(
+      updateResponse._response.headers.get("x-ms-blob-sequence-number"),
+      largeSequence
+    );
 
     const properties = await pageBlobClient.getProperties();
     assert.strictEqual(properties.contentLength, 2048);
     assert.strictEqual(properties.blobSequenceNumber, Number(largeSequence));
+  });
+
+  it("preserves odd sequence numbers above MAX_SAFE_INTEGER through increment @loki", async () => {
+    const oddSequence = "9007199254740993";
+    const incrementedSequence = "9007199254740994";
+    await pageBlobClient.create(1024, { blobSequenceNumber: 0 });
+
+    const updateClient = getPageBlobClientWithRawHeaders(containerName, blobName, [
+      { key: "x-ms-sequence-number-action", value: "update" },
+      { key: "x-ms-blob-sequence-number", value: oddSequence }
+    ]);
+    const updateResponse = await updateClient.resize(2048);
+    assert.strictEqual(
+      updateResponse._response.headers.get("x-ms-blob-sequence-number"),
+      oddSequence
+    );
+
+    const incrementClient = getPageBlobClientWithRawHeaders(
+      containerName,
+      blobName,
+      [{ key: "x-ms-sequence-number-action", value: "increment" }]
+    );
+    const incrementResponse = await incrementClient.setHTTPHeaders({});
+    assert.strictEqual(
+      incrementResponse._response.headers.get("x-ms-blob-sequence-number"),
+      incrementedSequence
+    );
   });
 
   it("rejects invalid blob content MD5 on combined resize @loki", async () => {

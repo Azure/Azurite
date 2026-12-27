@@ -38,6 +38,12 @@ import {
   DEFAULT_LIST_CONTAINERS_MAX_RESULTS,
   MAX_APPEND_BLOB_BLOCK_COUNT
 } from "../utils/constants";
+import {
+  applyBlobSequenceNumberAction,
+  BlobSequenceNumber,
+  getStoredBlobSequenceNumber,
+  setStoredBlobSequenceNumber
+} from "../utils/blobSequenceNumber";
 import BlobReferredExtentsAsyncIterator from "./BlobReferredExtentsAsyncIterator";
 import IBlobMetadataStore, {
   AcquireBlobLeaseResponse,
@@ -3413,46 +3419,20 @@ export default class LokiBlobMetadataStore
     new BlobWriteLeaseValidator(leaseAccessConditions).validate(lease, context);
 
     if (updates.sequenceNumberAction !== undefined) {
-      if (doc.properties.blobSequenceNumber === undefined) {
-        doc.properties.blobSequenceNumber = 0;
-      }
-
-      switch (updates.sequenceNumberAction) {
-        case Models.SequenceNumberActionType.Max:
-          if (updates.blobSequenceNumber === undefined) {
-            throw StorageErrorFactory.getInvalidOperation(
-              context.contextId!,
-              "x-ms-blob-sequence-number is required when x-ms-sequence-number-action is set to max."
-            );
-          }
-          doc.properties.blobSequenceNumber = Math.max(
-            doc.properties.blobSequenceNumber,
+      try {
+        setStoredBlobSequenceNumber(
+          doc.properties,
+          applyBlobSequenceNumberAction(
+            getStoredBlobSequenceNumber(doc.properties),
+            updates.sequenceNumberAction,
             updates.blobSequenceNumber
-          );
-          break;
-        case Models.SequenceNumberActionType.Increment:
-          if (updates.blobSequenceNumber !== undefined) {
-            throw StorageErrorFactory.getInvalidOperation(
-              context.contextId!,
-              "x-ms-blob-sequence-number cannot be provided when x-ms-sequence-number-action is set to increment."
-            );
-          }
-          doc.properties.blobSequenceNumber++;
-          break;
-        case Models.SequenceNumberActionType.Update:
-          if (updates.blobSequenceNumber === undefined) {
-            throw StorageErrorFactory.getInvalidOperation(
-              context.contextId!,
-              "x-ms-blob-sequence-number is required when x-ms-sequence-number-action is set to update."
-            );
-          }
-          doc.properties.blobSequenceNumber = updates.blobSequenceNumber;
-          break;
-        default:
-          throw StorageErrorFactory.getInvalidOperation(
-            context.contextId!,
-            "Unsupported x-ms-sequence-number-action value."
-          );
+          )
+        );
+      } catch (err) {
+        throw StorageErrorFactory.getInvalidOperation(
+          context.contextId!,
+          (err as Error).message
+        );
       }
     }
 
@@ -3567,7 +3547,7 @@ export default class LokiBlobMetadataStore
     container: string,
     blob: string,
     sequenceNumberAction: Models.SequenceNumberActionType,
-    blobSequenceNumber: number | undefined,
+    blobSequenceNumber: BlobSequenceNumber | undefined,
     leaseAccessConditions?: Models.LeaseAccessConditions,
     modifiedAccessConditions?: Models.ModifiedAccessConditions
   ): Promise<Models.BlobPropertiesInternal> {
@@ -3599,46 +3579,20 @@ export default class LokiBlobMetadataStore
     const lease = new BlobLeaseAdapter(doc);
     new BlobWriteLeaseValidator(leaseAccessConditions).validate(lease, context);
 
-    if (doc.properties.blobSequenceNumber === undefined) {
-      doc.properties.blobSequenceNumber = 0;
-    }
-
-    switch (sequenceNumberAction) {
-      case Models.SequenceNumberActionType.Max:
-        if (blobSequenceNumber === undefined) {
-          throw StorageErrorFactory.getInvalidOperation(
-            context.contextId!,
-            "x-ms-blob-sequence-number is required when x-ms-sequence-number-action is set to max."
-          );
-        }
-        doc.properties.blobSequenceNumber = Math.max(
-          doc.properties.blobSequenceNumber,
+    try {
+      setStoredBlobSequenceNumber(
+        doc.properties,
+        applyBlobSequenceNumberAction(
+          getStoredBlobSequenceNumber(doc.properties),
+          sequenceNumberAction,
           blobSequenceNumber
-        );
-        break;
-      case Models.SequenceNumberActionType.Increment:
-        if (blobSequenceNumber !== undefined) {
-          throw StorageErrorFactory.getInvalidOperation(
-            context.contextId!,
-            "x-ms-blob-sequence-number cannot be provided when x-ms-sequence-number-action is set to increment."
-          );
-        }
-        doc.properties.blobSequenceNumber++;
-        break;
-      case Models.SequenceNumberActionType.Update:
-        if (blobSequenceNumber === undefined) {
-          throw StorageErrorFactory.getInvalidOperation(
-            context.contextId!,
-            "x-ms-blob-sequence-number is required when x-ms-sequence-number-action is set to update."
-          );
-        }
-        doc.properties.blobSequenceNumber = blobSequenceNumber;
-        break;
-      default:
-        throw StorageErrorFactory.getInvalidOperation(
-          context.contextId!,
-          "Unsupported x-ms-sequence-number-action value."
-        );
+        )
+      );
+    } catch (err) {
+      throw StorageErrorFactory.getInvalidOperation(
+        context.contextId!,
+        (err as Error).message
+      );
     }
 
     doc.properties.etag = newEtag();

@@ -6,6 +6,11 @@ import {
 import Context from "../generated/Context";
 import { BlobModel, ContainerModel } from "../persistence/IBlobMetadataStore";
 import { generateQueryBlobWithTagsWhereFunction } from "../persistence/QueryInterpreter/QueryInterpreter";
+import {
+  blobSequenceNumberToBigInt,
+  compareBlobSequenceNumber,
+  getStoredBlobSequenceNumber
+} from "../utils/blobSequenceNumber";
 import ConditionalHeadersAdapter from "./ConditionalHeadersAdapter";
 import ConditionResourceAdapter from "./ConditionResourceAdapter";
 import { IConditionalHeaders } from "./IConditionalHeaders";
@@ -21,7 +26,14 @@ export function validateSequenceNumberWriteConditions(
     return;
   }
 
-  if (!model.properties || model.properties.blobSequenceNumber === undefined) {
+  if (!model.properties) {
+    throw Error(
+      `validateSequenceNumberWriteConditions() Invalid blob model, blobSequenceNumber is not specified.`
+    );
+  }
+
+  const currentSequence = getStoredBlobSequenceNumber(model.properties);
+  if (currentSequence === undefined) {
     throw Error(
       `validateSequenceNumberWriteConditions() Invalid blob model, blobSequenceNumber is not specified.`
     );
@@ -29,8 +41,10 @@ export function validateSequenceNumberWriteConditions(
 
   if (
     conditionalHeaders.ifSequenceNumberLessThanOrEqualTo !== undefined &&
-    conditionalHeaders.ifSequenceNumberLessThanOrEqualTo <
-    model.properties.blobSequenceNumber
+    compareBlobSequenceNumber(
+      conditionalHeaders.ifSequenceNumberLessThanOrEqualTo,
+      currentSequence
+    ) < 0
   ) {
     throw StorageErrorFactory.getSequenceNumberConditionNotMet(
       context.contextId!
@@ -39,8 +53,10 @@ export function validateSequenceNumberWriteConditions(
 
   if (
     conditionalHeaders.ifSequenceNumberLessThan !== undefined &&
-    conditionalHeaders.ifSequenceNumberLessThan <=
-    model.properties.blobSequenceNumber
+    compareBlobSequenceNumber(
+      conditionalHeaders.ifSequenceNumberLessThan,
+      currentSequence
+    ) <= 0
   ) {
     throw StorageErrorFactory.getSequenceNumberConditionNotMet(
       context.contextId!
@@ -49,8 +65,8 @@ export function validateSequenceNumberWriteConditions(
 
   if (
     conditionalHeaders.ifSequenceNumberEqualTo !== undefined &&
-    conditionalHeaders.ifSequenceNumberEqualTo !==
-    model.properties.blobSequenceNumber
+    blobSequenceNumberToBigInt(conditionalHeaders.ifSequenceNumberEqualTo) !==
+      blobSequenceNumberToBigInt(currentSequence)
   ) {
     throw StorageErrorFactory.getSequenceNumberConditionNotMet(
       context.contextId!

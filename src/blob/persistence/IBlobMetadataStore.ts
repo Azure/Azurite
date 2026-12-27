@@ -3,6 +3,7 @@ import ICleaner from "../../common/ICleaner";
 import IDataStore from "../../common/IDataStore";
 import IGCExtentProvider from "../../common/IGCExtentProvider";
 import * as Models from "../generated/artifacts/models";
+import { BlobSequenceNumber } from "../utils/blobSequenceNumber";
 import Context from "../generated/Context";
 import { FilterBlobItem } from "../generated/artifacts/models";
 
@@ -146,7 +147,7 @@ export type BlobModel = IBlobAdditionalProperties &
 export interface PageBlobPropertyUpdates {
   blobContentLength?: number;
   sequenceNumberAction?: Models.SequenceNumberActionType;
-  blobSequenceNumber?: number;
+  blobSequenceNumber?: BlobSequenceNumber;
   blobHTTPHeaders?: Models.BlobHTTPHeaders;
 }
 
@@ -1161,7 +1162,7 @@ export interface IBlobMetadataStore
     container: string,
     blob: string,
     sequenceNumberAction: Models.SequenceNumberActionType,
-    blobSequenceNumber: number | undefined,
+    blobSequenceNumber: BlobSequenceNumber | undefined,
     leaseAccessConditions?: Models.LeaseAccessConditions,
     modifiedAccessConditions?: Models.ModifiedAccessConditions
   ): Promise<Models.BlobPropertiesInternal>;

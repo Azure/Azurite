@@ -15,11 +15,15 @@ import IBlobMetadataStore, {
 } from "../persistence/IBlobMetadataStore";
 import { BLOB_API_VERSION, HeaderConstants } from "../utils/constants";
 import {
+  normalizeBlobSequenceNumberForStorage,
+  setStoredBlobSequenceNumber
+} from "../utils/blobSequenceNumber";
+import {
   computeAndValidateTransactionalChecksums,
   deserializeBlobHTTPHeadersFromRequest,
-  parseBlobSequenceNumberHeader,
   deserializePageBlobRangeHeader,
-  getTagsFromString
+  getTagsFromString,
+  parseBlobSequenceNumberHeader
 } from "../utils/utils";
 import BaseHandler from "./BaseHandler";
 import IPageBlobRangesManager from "./IPageBlobRangesManager";
@@ -128,9 +132,7 @@ export default class PageBlobHandler extends BaseHandler
         contentMD5: options.blobHTTPHeaders.blobContentMD5,
         contentDisposition: options.blobHTTPHeaders.blobContentDisposition,
         cacheControl: options.blobHTTPHeaders.blobCacheControl,
-        blobSequenceNumber: options.blobSequenceNumber
-          ? options.blobSequenceNumber
-          : 0,
+        blobSequenceNumber: 0,
         blobType: Models.BlobType.PageBlob,
         leaseStatus: Models.LeaseStatusType.Unlocked,
         leaseState: Models.LeaseStateType.Available,
@@ -146,6 +148,12 @@ export default class PageBlobHandler extends BaseHandler
       pageRangesInOrder: [],
       blobTags: options.blobTagsString === undefined ? undefined : getTagsFromString(options.blobTagsString, context.contextId!),
     };
+    if (options.blobSequenceNumber !== undefined) {
+      setStoredBlobSequenceNumber(
+        blob.properties,
+        normalizeBlobSequenceNumberForStorage(options.blobSequenceNumber)
+      );
+    }
 
     // TODO: What's happens when create page blob right before commit block list? Or should we lock
     // Should we check if there is an uncommitted blob?

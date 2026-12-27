@@ -556,32 +556,10 @@ export function optionsIncludeBlobHTTPHeaders(
   );
 }
 
-/**
- * Parses x-ms-blob-sequence-number from the raw header string.
- * Rejects partial parses (for example "9junk") and non-integer values.
- */
-export function parseBlobSequenceNumberHeader(
-  context: Context,
-  value: string
-): number {
-  if (!/^(0|[1-9]\d*)$/.test(value)) {
-    throw StorageErrorFactory.getInvalidHeaderValue(context.contextId!, {
-      HeaderName: HeaderConstants.X_MS_BLOB_SEQUENCE_NUMBER,
-      HeaderValue: value
-    });
-  }
-
-  const sequenceNumber = BigInt(value);
-  const maxInt64 = 9223372036854775807n;
-  if (sequenceNumber < 0n || sequenceNumber > maxInt64) {
-    throw StorageErrorFactory.getInvalidHeaderValue(context.contextId!, {
-      HeaderName: HeaderConstants.X_MS_BLOB_SEQUENCE_NUMBER,
-      HeaderValue: value
-    });
-  }
-
-  return Number(sequenceNumber);
-}
+export {
+  parseBlobSequenceNumberHeader,
+  type BlobSequenceNumber
+} from "./blobSequenceNumber";
 
 /**
  * Returns true when the request includes at least one Set Blob Properties HTTP header.
