@@ -10,13 +10,20 @@ import ILogger from "../generated/utils/ILogger";
 import BlobLeaseAdapter from "../lease/BlobLeaseAdapter";
 import BlobWriteLeaseValidator from "../lease/BlobWriteLeaseValidator";
 import IBlobMetadataStore, {
-  BlobModel
+  BlobModel,
+  PageBlobPropertyUpdates
 } from "../persistence/IBlobMetadataStore";
 import { BLOB_API_VERSION, HeaderConstants } from "../utils/constants";
 import {
+  normalizeBlobSequenceNumberForStorage,
+  setStoredBlobSequenceNumber
+} from "../utils/blobSequenceNumber";
+import {
   computeAndValidateTransactionalChecksums,
+  deserializeBlobHTTPHeadersFromRequest,
   deserializePageBlobRangeHeader,
-  getTagsFromString
+  getTagsFromString,
+  parseBlobSequenceNumberHeader
 } from "../utils/utils";
 import BaseHandler from "./BaseHandler";
 import IPageBlobRangesManager from "./IPageBlobRangesManager";
@@ -125,9 +132,7 @@ export default class PageBlobHandler extends BaseHandler
         contentMD5: options.blobHTTPHeaders.blobContentMD5,
         contentDisposition: options.blobHTTPHeaders.blobContentDisposition,
         cacheControl: options.blobHTTPHeaders.blobCacheControl,
-        blobSequenceNumber: options.blobSequenceNumber
-          ? options.blobSequenceNumber
-          : 0,
+        blobSequenceNumber: 0,
         blobType: Models.BlobType.PageBlob,
         leaseStatus: Models.LeaseStatusType.Unlocked,
         leaseState: Models.LeaseStateType.Available,
@@ -143,6 +148,12 @@ export default class PageBlobHandler extends BaseHandler
       pageRangesInOrder: [],
       blobTags: options.blobTagsString === undefined ? undefined : getTagsFromString(options.blobTagsString, context.contextId!),
     };
+    if (options.blobSequenceNumber !== undefined) {
+      setStoredBlobSequenceNumber(
+        blob.properties,
+        normalizeBlobSequenceNumberForStorage(options.blobSequenceNumber)
+      );
+    }
 
     // TODO: What's happens when create page blob right before commit block list? Or should we lock
     // Should we check if there is an uncommitted blob?
@@ -452,12 +463,17 @@ export default class PageBlobHandler extends BaseHandler
       );
     }
 
-    const res = await this.metadataStore.resizePageBlob(
+    const updates = this.collectPageBlobPropertyUpdates(
+      context,
+      { blobContentLength },
+      { resize: true }
+    );
+    const res = await this.metadataStore.setPageBlobProperties(
       context,
       accountName,
       containerName,
       blobName,
-      blobContentLength,
+      updates,
       options.leaseAccessConditions,
       options.modifiedAccessConditions
     );
@@ -487,13 +503,20 @@ export default class PageBlobHandler extends BaseHandler
     const blobName = blobCtx.blob!;
     const date = blobCtx.startTime!;
 
-    const res = await this.metadataStore.updateSequenceNumber(
+    const updates = this.collectPageBlobPropertyUpdates(
+      context,
+      {
+        sequenceNumberAction,
+        blobSequenceNumber: options.blobSequenceNumber
+      },
+      { sequenceNumber: true }
+    );
+    const res = await this.metadataStore.setPageBlobProperties(
       context,
       accountName,
       containerName,
       blobName,
-      sequenceNumberAction,
-      options.blobSequenceNumber,
+      updates,
       options.leaseAccessConditions,
       options.modifiedAccessConditions
     );
@@ -518,5 +541,58 @@ export default class PageBlobHandler extends BaseHandler
     context: Context
   ): Promise<Models.PageBlobCopyIncrementalResponse> {
     throw new NotImplementedError(context.contextId);
+  }
+
+  /**
+   * Set Blob Properties on page blobs may combine resize, sequence number, and HTTP headers.
+   * Dispatch picks one operation; apply any remaining property groups from the request.
+   */
+  private collectPageBlobPropertyUpdates(
+    context: Context,
+    primary: PageBlobPropertyUpdates,
+    skip: { resize?: boolean; sequenceNumber?: boolean; httpHeaders?: boolean }
+  ): PageBlobPropertyUpdates {
+    const updates: PageBlobPropertyUpdates = { ...primary };
+
+    if (!skip.resize && updates.blobContentLength === undefined) {
+      const blobContentLengthHeader = context.request!.getHeader(
+        HeaderConstants.X_MS_BLOB_CONTENT_LENGTH
+      );
+      if (blobContentLengthHeader !== undefined) {
+        const length = parseInt(blobContentLengthHeader, 10);
+        if (length % 512 !== 0) {
+          throw StorageErrorFactory.getInvalidOperation(
+            context.contextId!,
+            "x-ms-blob-content-length must be aligned to a 512-byte boundary for Page Blob Resize request."
+          );
+        }
+        updates.blobContentLength = length;
+      }
+    }
+
+    if (!skip.sequenceNumber && updates.sequenceNumberAction === undefined) {
+      const sequenceNumberAction = context.request!.getHeader(
+        HeaderConstants.X_MS_SEQUENCE_NUMBER_ACTION
+      );
+      if (sequenceNumberAction !== undefined) {
+        const sequenceNumber = context.request!.getHeader(
+          HeaderConstants.X_MS_BLOB_SEQUENCE_NUMBER
+        );
+        updates.sequenceNumberAction = sequenceNumberAction.toLowerCase() as Models.SequenceNumberActionType;
+        updates.blobSequenceNumber =
+          sequenceNumber === undefined
+            ? undefined
+            : parseBlobSequenceNumberHeader(context, sequenceNumber);
+      }
+    }
+
+    if (!skip.httpHeaders) {
+      const blobHTTPHeaders = deserializeBlobHTTPHeadersFromRequest(context);
+      if (blobHTTPHeaders !== undefined) {
+        updates.blobHTTPHeaders = blobHTTPHeaders;
+      }
+    }
+
+    return updates;
   }
 }

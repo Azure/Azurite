@@ -44,6 +44,13 @@ import {
   DEFAULT_LIST_BLOBS_MAX_RESULTS,
   DEFAULT_LIST_CONTAINERS_MAX_RESULTS
 } from "../utils/constants";
+import {
+  BlobSequenceNumber,
+  deserializeBlobSequenceNumberFromDb,
+  formatBlobSequenceNumberForHttpHeader,
+  getStoredBlobSequenceNumber,
+  setStoredBlobSequenceNumber
+} from "../utils/blobSequenceNumber";
 import BlobReferredExtentsAsyncIterator from "./BlobReferredExtentsAsyncIterator";
 import IBlobMetadataStore, {
   AcquireBlobLeaseResponse,
@@ -67,6 +74,7 @@ import IBlobMetadataStore, {
   GetContainerPropertiesResponse,
   GetPageRangeResponse,
   IContainerMetadata,
+  PageBlobPropertyUpdates,
   IExtentChunk,
   PersistencyBlockModel,
   ReleaseBlobLeaseResponse,
@@ -2945,6 +2953,18 @@ export default class SqlBlobMetadataStore implements IBlobMetadataStore {
     throw new NotImplementedinSQLError(context.contextId);
   }
 
+  public setPageBlobProperties(
+    context: Context,
+    account: string,
+    container: string,
+    blob: string,
+    updates: PageBlobPropertyUpdates,
+    leaseAccessConditions?: Models.LeaseAccessConditions,
+    modifiedAccessConditions?: Models.ModifiedAccessConditions
+  ): Promise<Models.BlobPropertiesInternal> {
+    throw new NotImplementedinSQLError(context.contextId);
+  }
+
   public resizePageBlob(
     context: Context,
     account: string,
@@ -2963,7 +2983,7 @@ export default class SqlBlobMetadataStore implements IBlobMetadataStore {
     container: string,
     blob: string,
     sequenceNumberAction: Models.SequenceNumberActionType,
-    blobSequenceNumber: number | undefined
+    blobSequenceNumber: BlobSequenceNumber | undefined
   ): Promise<Models.BlobPropertiesInternal> {
     throw new NotImplementedinSQLError(context.contextId);
   }
@@ -3246,7 +3266,7 @@ export default class SqlBlobMetadataStore implements IBlobMetadataStore {
 
     const lease = this.convertDbModelToLease(dbModel);
 
-    return {
+    const blobModel: BlobModel = {
       accountName: this.getModelValue<string>(dbModel, "accountName", true),
       containerName: this.getModelValue<string>(dbModel, "containerName", true),
       name: this.getModelValue<string>(dbModel, "blobName", true),
@@ -3270,10 +3290,6 @@ export default class SqlBlobMetadataStore implements IBlobMetadataStore {
         accessTierChangeTime: this.getModelValue<Date>(
           dbModel,
           "accessTierChangeTime"
-        ),
-        blobSequenceNumber: this.getModelValue<number>(
-          dbModel,
-          "blobSequenceNumber"
         ),
         blobType: this.getModelValue<Models.BlobType>(dbModel, "blobType"),
         contentMD5: contentProperties
@@ -3310,6 +3326,13 @@ export default class SqlBlobMetadataStore implements IBlobMetadataStore {
       metadata: this.deserializeModelValue(dbModel, "metadata"),
       blobTags: this.deserializeModelValue(dbModel, "blobTags")
     };
+    const blobSequenceNumber = deserializeBlobSequenceNumberFromDb(
+      this.getModelValue<string | number>(dbModel, "blobSequenceNumber")
+    );
+    if (blobSequenceNumber !== undefined) {
+      setStoredBlobSequenceNumber(blobModel.properties, blobSequenceNumber);
+    }
+    return blobModel;
   }
 
   private convertBlobModelToDbModel(blob: BlobModel): any {
@@ -3324,7 +3347,12 @@ export default class SqlBlobMetadataStore implements IBlobMetadataStore {
       blobName: blob.name,
       snapshot: blob.snapshot,
       blobType: blob.properties.blobType,
-      blobSequenceNumber: blob.properties.blobSequenceNumber || null,
+      blobSequenceNumber:
+        getStoredBlobSequenceNumber(blob.properties) !== undefined
+          ? formatBlobSequenceNumberForHttpHeader(
+              getStoredBlobSequenceNumber(blob.properties)!
+            )
+          : null,
       isCommitted: blob.isCommitted,
       lastModified: blob.properties.lastModified,
       creationTime: blob.properties.creationTime || null,

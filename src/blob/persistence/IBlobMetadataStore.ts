@@ -3,6 +3,7 @@ import ICleaner from "../../common/ICleaner";
 import IDataStore from "../../common/IDataStore";
 import IGCExtentProvider from "../../common/IGCExtentProvider";
 import * as Models from "../generated/artifacts/models";
+import { BlobSequenceNumber } from "../utils/blobSequenceNumber";
 import Context from "../generated/Context";
 import { FilterBlobItem } from "../generated/artifacts/models";
 
@@ -142,6 +143,13 @@ export type BlobModel = IBlobAdditionalProperties &
   IBlockBlobAdditionalProperties &
   Models.BlobItemInternal &
   IPersistencyPropertiesOptional;
+
+export interface PageBlobPropertyUpdates {
+  blobContentLength?: number;
+  sequenceNumberAction?: Models.SequenceNumberActionType;
+  blobSequenceNumber?: BlobSequenceNumber;
+  blobHTTPHeaders?: Models.BlobHTTPHeaders;
+}
 
 export type BlobPrefixModel = IPersistencyPropertiesOptional &
   Models.BlobPrefix;
@@ -1098,6 +1106,20 @@ export interface IBlobMetadataStore
   ): Promise<GetPageRangeResponse>;
 
   /**
+   * Combined Set Blob Properties updates for page blobs (resize, sequence number,
+   * HTTP headers) applied in one conditional write.
+   */
+  setPageBlobProperties(
+    context: Context,
+    account: string,
+    container: string,
+    blob: string,
+    updates: PageBlobPropertyUpdates,
+    leaseAccessConditions?: Models.LeaseAccessConditions,
+    modifiedAccessConditions?: Models.ModifiedAccessConditions
+  ): Promise<Models.BlobPropertiesInternal>;
+
+  /**
    * Resize a page blob.
    *
    * @param {Context} context
@@ -1140,7 +1162,7 @@ export interface IBlobMetadataStore
     container: string,
     blob: string,
     sequenceNumberAction: Models.SequenceNumberActionType,
-    blobSequenceNumber: number | undefined,
+    blobSequenceNumber: BlobSequenceNumber | undefined,
     leaseAccessConditions?: Models.LeaseAccessConditions,
     modifiedAccessConditions?: Models.ModifiedAccessConditions
   ): Promise<Models.BlobPropertiesInternal>;

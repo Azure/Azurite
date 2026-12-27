@@ -7,6 +7,7 @@ import IRequest from '../IRequest';
 import IResponse from '../IResponse';
 import ILogger from './ILogger';
 import { parseXML, stringifyXML } from './xml';
+import { formatBlobSequenceNumberForHttpHeader } from '../../utils/blobSequenceNumber';
 
 export declare type ParameterPath =
   | string
@@ -252,6 +253,19 @@ export async function serialize(
         const headerMapper = mappersForAllHeaders[key];
         const headerName = headerMapper.serializedName;
         const headerValueOriginal = handlerResponse[key];
+
+        if (
+          key === "blobSequenceNumber" &&
+          headerValueOriginal !== undefined &&
+          headerName
+        ) {
+          res.setHeader(
+            headerName,
+            formatBlobSequenceNumberForHttpHeader(headerValueOriginal)!
+          );
+          continue;
+        }
+
         const headerValueSerialized = headerSerializer.serialize(
           headerMapper,
           headerValueOriginal
