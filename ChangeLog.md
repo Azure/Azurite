@@ -7,6 +7,7 @@
 General:
 
 - Fixed CLI version reporting in standalone executables by using bundled package metadata instead of discovering the main module at runtime.
+- Replaced the deprecated @azure/ms-rest-js dependency with @azure/core-client, and fixed Blob batch subrequest URL handling to preserve raw paths for container-boundary and authentication checks while correcting hostname handling.
 
 ## 2026.11 Version 3.38.0
 
