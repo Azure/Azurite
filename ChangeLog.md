@@ -7,6 +7,7 @@
 General:
 
 - Fixed CLI version reporting in standalone executables by using bundled package metadata instead of discovering the main module at runtime.
+- Replaced the deprecated Application Insights dependency (and its deprecated transitive @opentelemetry/sdk-trace packages) with a lightweight Azure Monitor exporter. Telemetry export remains bounded during ingestion outages, preserves W3C request correlation without requiring global OpenTelemetry state, and handles partial responses and export timeouts.
 
 ## 2026.11 Version 3.38.0
 
