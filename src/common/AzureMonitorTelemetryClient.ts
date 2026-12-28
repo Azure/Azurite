@@ -139,6 +139,9 @@ export default class AzureMonitorTelemetryClient {
       telemetry.name,
       properties
     );
+    envelope.time = new Date(
+      Date.now() - Math.max(0, telemetry.duration)
+    ).toISOString();
     envelope.data.baseData.duration = this.formatDuration(telemetry.duration);
     envelope.data.baseData.id = telemetry.id ?? operation.spanId;
     envelope.data.baseData.responseCode = `${telemetry.resultCode}`;
