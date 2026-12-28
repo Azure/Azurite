@@ -70,7 +70,10 @@ export class BlobBatchSubRequest implements IRequest {
   }
 
   public getQuery(key: string): string | undefined {
-    return this.urlBuilder.searchParams.get(key) ?? undefined;
+    const values = this.urlBuilder.search.slice(1).split("&")
+      .filter(parameter => parameter.startsWith(`${key}=`))
+      .map(parameter => parameter.slice(key.length + 1));
+    return values.length === 1 ? values[0] : undefined;
   }
 
   public getProtocol(): string {
