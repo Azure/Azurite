@@ -23,6 +23,7 @@ General:
 
 Blob:
 
+- Reject `Put Blob` requests that include a `snapshot` query parameter with `400 InvalidOperation` (`Invalid operation against a blob snapshot.`), matching Azure Storage so a write to a snapshot URL no longer overwrites the base blob. (issue #2854)
 - Fixed Stage Block responses for API version `2019-02-02` and later to return `Content-MD5` when the request supplies `Content-MD5`, matching Azure Storage while preserving CRC64 responses for requests without MD5. (issue #2394)
 - Bumped the default Blob service API version to `2026-10-06`, and added `2026-10-06` to the supported Blob service API versions.
 - Fixed Blob GET and HEAD requests for nonexistent blobs with `If-Match` so they now return `BlobNotFound` instead of `ConditionNotMet`, matching Azure Storage. (issue #2751)
