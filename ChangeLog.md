@@ -23,6 +23,7 @@ General:
 
 Blob:
 
+- Fixed Acquire Lease without `x-ms-lease-duration` returning 201 and then 500 on later GET or list. The request is now rejected with 400 `MissingRequiredHeader`, matching Azure Storage. (issue #2855)
 - Fixed Stage Block responses for API version `2019-02-02` and later to return `Content-MD5` when the request supplies `Content-MD5`, matching Azure Storage while preserving CRC64 responses for requests without MD5. (issue #2394)
 - Bumped the default Blob service API version to `2026-10-06`, and added `2026-10-06` to the supported Blob service API versions.
 - Fixed Blob GET and HEAD requests for nonexistent blobs with `If-Match` so they now return `BlobNotFound` instead of `ConditionNotMet`, matching Azure Storage. (issue #2751)
