@@ -26,6 +26,8 @@ export default class EqualsNode extends BinaryOperatorNode {
     // case-insensitively when querying tables, as the Table service does.
     if (
       isTable(context) &&
+      !(this.left instanceof ValueNode) &&
+      !(this.right instanceof ValueNode) &&
       (this.left instanceof IdentifierNode || this.right instanceof IdentifierNode)
     ) {
       const left = this.left.evaluate(context);

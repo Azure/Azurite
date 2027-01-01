@@ -221,7 +221,7 @@ describe("table APIs test", () => {
       for await (const t of client.listTables({ queryOptions: { filter } })) {
         names.push(t.name!);
       }
-      return names.sort();
+      return names.filter((n) => n.startsWith(prefix)).sort();
     };
 
     assert.deepStrictEqual(await list(`TableName eq '${prefix}b'`), [`${prefix}B`]);
@@ -229,6 +229,16 @@ describe("table APIs test", () => {
     assert.deepStrictEqual(
       await list(`TableName eq '${prefix}b' or TableName eq '${prefix}a'`),
       [`${prefix}B`, `${prefix}a`].sort()
+    );
+    // Mixed-case or filter from #2953: Azurite intentionally returns both tables.
+    assert.deepStrictEqual(
+      await list(`TableName eq '${prefix}B' or TableName eq '${prefix}a'`),
+      [`${prefix}B`, `${prefix}a`].sort()
+    );
+    assert.deepStrictEqual(await list(`TableName ne '${prefix}B'`), [`${prefix}a`]);
+    assert.deepStrictEqual(
+      await list(`TableName eq '${prefix}a' and TableName ne '${prefix}A'`),
+      []
     );
 
     await client.deleteTable(`${prefix}a`);
