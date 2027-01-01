@@ -207,6 +207,34 @@ describe("table APIs test", () => {
     assert.ok(body.value[0].TableName);
   });
 
+  it("queryTable matches TableName filters case-insensitively, @loki", async () => {
+    const prefix: string = getUniqueName("casetable").toLowerCase();
+    const client = TableServiceClient.fromConnectionString(
+      createConnectionStringForTest(testLocalAzuriteInstance),
+      { allowInsecureConnection: testLocalAzuriteInstance }
+    );
+    await client.createTable(`${prefix}a`);
+    await client.createTable(`${prefix}B`);
+
+    const list = async (filter: string) => {
+      const names: string[] = [];
+      for await (const t of client.listTables({ queryOptions: { filter } })) {
+        names.push(t.name!);
+      }
+      return names.sort();
+    };
+
+    assert.deepStrictEqual(await list(`TableName eq '${prefix}b'`), [`${prefix}B`]);
+    assert.deepStrictEqual(await list(`TableName eq '${prefix}A'`), [`${prefix}a`]);
+    assert.deepStrictEqual(
+      await list(`TableName eq '${prefix}b' or TableName eq '${prefix}a'`),
+      [`${prefix}B`, `${prefix}a`].sort()
+    );
+
+    await client.deleteTable(`${prefix}a`);
+    await client.deleteTable(`${prefix}B`);
+  });
+
   it("queryTable, accept=application/json;odata=nometadata @loki", async () => {
     /* Azure Storage Table SDK doesn't support customize Accept header and Prefer header,
       thus we workaround this by override request headers to test following 3 OData levels responses.
