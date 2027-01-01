@@ -6,6 +6,8 @@
 
 General:
 
+- Fixed Copy Blob from a sealed append blob creating an unsealed copy. (#2919)
+
 - Fixed CLI version reporting in standalone executables by using bundled package metadata instead of discovering the main module at runtime.
 
 ## 2026.11 Version 3.38.0

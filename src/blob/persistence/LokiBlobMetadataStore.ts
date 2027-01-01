@@ -2381,9 +2381,10 @@ export default class LokiBlobMetadataStore
         remainingRetentionDays: undefined,
         archiveStatus: undefined,
         accessTierChangeTime: undefined,
-        ...(sourceBlob.properties.blobType === Models.BlobType.AppendBlob && {
-          isSealed: options.sealBlob
-        })
+        ...(sourceBlob.properties.blobType === Models.BlobType.AppendBlob &&
+        options.sealBlob !== undefined
+          ? { isSealed: options.sealBlob }
+          : {})
       },
       metadata:
         metadata === undefined || Object.keys(metadata).length === 0
