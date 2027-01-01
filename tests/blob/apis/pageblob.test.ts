@@ -1,3 +1,4 @@
+import RangePolicyFactory from "../RequestPolicy/RangePolicyFactory";
 import {
   newPipeline,
   BlobServiceClient,
@@ -1382,6 +1383,36 @@ describe("PageBlobAPIs", () => {
       "\u0000".repeat(512)
     );
   });
+
+  for (const range of ["bytes=0-", undefined]) {
+    it(`clearPages rejects a range without an end (${range}) and keeps written pages @loki`, async () => {
+      await pageBlobClient.create(2048);
+      await pageBlobClient.uploadPages("a".repeat(512), 0, 512);
+
+      const pipeline = newPipeline(
+        new StorageSharedKeyCredential(
+          EMULATOR_ACCOUNT_NAME,
+          EMULATOR_ACCOUNT_KEY
+        ),
+        { retryOptions: { maxTries: 1 } }
+      );
+      pipeline.factories.unshift(new RangePolicyFactory(range));
+      const clientWithRange = new BlobServiceClient(baseURL, pipeline)
+        .getContainerClient(containerName)
+        .getPageBlobClient(blobName);
+
+      try {
+        await clientWithRange.clearPages(0, 512);
+        assert.fail("clearPages should reject a range without an end");
+      } catch (err: any) {
+        assert.strictEqual(err.statusCode, 416);
+      }
+
+      const ranges = await pageBlobClient.getPageRanges();
+      assert.strictEqual(ranges.pageRange!.length, 1);
+      assert.deepStrictEqual(ranges.pageRange![0], { offset: 0, count: 511 });
+    });
+  }
 
   it("clearPages should work with sequence number conditions @loki", async () => {
     await pageBlobClient.create(1024);

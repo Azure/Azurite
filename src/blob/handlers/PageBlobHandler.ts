@@ -335,6 +335,11 @@ export default class PageBlobHandler extends BaseHandler
     const start = ranges[0];
     const end = ranges[1];
 
+    // Both the start and end of the range must be specified for clear pages
+    if (!Number.isFinite(end)) {
+      throw StorageErrorFactory.getInvalidPageRange(blobCtx.contextId!);
+    }
+
     // Start Range is bigger than blob length
     if (start >= blob.properties.contentLength!) {
       throw StorageErrorFactory.getInvalidPageRange(blobCtx.contextId!);

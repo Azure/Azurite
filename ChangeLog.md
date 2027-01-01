@@ -6,6 +6,8 @@
 
 General:
 
+- Fixed Put Page clear accepting a range without an end (`bytes=0-` or no range), which cleared pages to the end of the blob. (#2918)
+
 - Fixed CLI version reporting in standalone executables by using bundled package metadata instead of discovering the main module at runtime.
 
 ## 2026.11 Version 3.38.0

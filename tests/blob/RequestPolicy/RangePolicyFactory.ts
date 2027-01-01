@@ -28,7 +28,15 @@ class RangePolicy extends BaseRequestPolicy {
   // Customize HTTP requests and responses by overriding sendRequest
   // Parameter request is Azure.WebResource type
   async sendRequest(request: WebResource) {
-    request.headers.set("Range", `${this.range}`);
+    if (this.range === undefined) {
+      ((request.headers as any).delete || (request.headers as any).remove).call(request.headers, "Range");
+      ((request.headers as any).delete || (request.headers as any).remove).call(request.headers, "x-ms-range");
+    } else {
+      request.headers.set("Range", `${this.range}`);
+      if (request.headers.get("x-ms-range") !== undefined) {
+        request.headers.set("x-ms-range", `${this.range}`);
+      }
+    }
 
     return await this._nextPolicy.sendRequest(request);
   }
