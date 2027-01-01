@@ -280,6 +280,27 @@ describe("AppendBlobAPIs", () => {
     assert.deepStrictEqual(properties.isSealed, true);
   });
 
+  it("Copy of a sealed append blob keeps the copy sealed @loki", async () => {
+    await appendBlobClient.create();
+    await appendBlobClient.appendBlock("hello", 5);
+    await appendBlobClient.seal();
+
+    const destAppendBlobClient = containerClient.getAppendBlobClient(
+      "copiedSealedAppendBlob"
+    );
+    await destAppendBlobClient.beginCopyFromURL(appendBlobClient.url);
+
+    const properties = await destAppendBlobClient.getProperties();
+    assert.deepStrictEqual(properties.isSealed, true);
+
+    try {
+      await destAppendBlobClient.appendBlock("world", 5);
+      assert.fail("Appending to a sealed copy should fail");
+    } catch (err: any) {
+      assert.strictEqual(err.statusCode, 409);
+    }
+  });
+
   it("Copy append blob snapshot should work @loki", async () => {
     await appendBlobClient.create();
     await appendBlobClient.appendBlock("hello", 5);
