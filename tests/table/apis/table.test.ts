@@ -207,6 +207,46 @@ describe("table APIs test", () => {
     assert.ok(body.value[0].TableName);
   });
 
+  it("queryTable matches TableName filters case-insensitively, @loki", async () => {
+    const prefix: string = getUniqueName("casetable").toLowerCase();
+    const client = TableServiceClient.fromConnectionString(
+      createConnectionStringForTest(testLocalAzuriteInstance),
+      { allowInsecureConnection: testLocalAzuriteInstance }
+    );
+    await client.createTable(`${prefix}a`);
+    await client.createTable(`${prefix}B`);
+
+    const list = async (filter: string, onlyPrefixed = false) => {
+      const names: string[] = [];
+      for await (const t of client.listTables({ queryOptions: { filter } })) {
+        names.push(t.name!);
+      }
+      // Only a standalone ne matches the unrelated tables other tests create.
+      return (onlyPrefixed ? names.filter((n) => n.startsWith(prefix)) : names).sort();
+    };
+
+    assert.deepStrictEqual(await list(`TableName eq '${prefix}b'`), [`${prefix}B`]);
+    assert.deepStrictEqual(await list(`TableName eq '${prefix}A'`), [`${prefix}a`]);
+    assert.deepStrictEqual(
+      await list(`TableName eq '${prefix}b' or TableName eq '${prefix}a'`),
+      [`${prefix}B`, `${prefix}a`].sort()
+    );
+    // Mixed-case or filter from #2953: Azurite intentionally returns both tables.
+    // Azure has been reported to omit matches here, so only check this against Azurite.
+    if (testLocalAzuriteInstance) assert.deepStrictEqual(
+      await list(`TableName eq '${prefix}B' or TableName eq '${prefix}a'`),
+      [`${prefix}B`, `${prefix}a`].sort()
+    );
+    assert.deepStrictEqual(await list(`TableName ne '${prefix}B'`, true), [`${prefix}a`]);
+    assert.deepStrictEqual(
+      await list(`TableName eq '${prefix}a' and TableName ne '${prefix}A'`),
+      []
+    );
+
+    await client.deleteTable(`${prefix}a`);
+    await client.deleteTable(`${prefix}B`);
+  });
+
   it("queryTable, accept=application/json;odata=nometadata @loki", async () => {
     /* Azure Storage Table SDK doesn't support customize Accept header and Prefer header,
       thus we workaround this by override request headers to test following 3 OData levels responses.

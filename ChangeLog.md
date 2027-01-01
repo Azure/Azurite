@@ -6,6 +6,9 @@
 
 General:
 
+- Fixed Query Tables comparing `TableName` equality and inequality filters case-sensitively. (#2953)
+  - Known difference from Azure: with mixed-case `or` filters such as `TableName eq 'B' or TableName eq 'a'`, Azure has been reported to silently omit matching tables (#2953), while Azurite returns all of them. `TableName ne` filters are matched case-insensitively as well, consistent with `eq`. Using lowercase literals in the filter avoids that difference.
+
 - Fixed CLI version reporting in standalone executables by using bundled package metadata instead of discovering the main module at runtime.
 
 ## 2026.11 Version 3.38.0
