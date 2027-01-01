@@ -216,12 +216,13 @@ describe("table APIs test", () => {
     await client.createTable(`${prefix}a`);
     await client.createTable(`${prefix}B`);
 
-    const list = async (filter: string) => {
+    const list = async (filter: string, onlyPrefixed = false) => {
       const names: string[] = [];
       for await (const t of client.listTables({ queryOptions: { filter } })) {
         names.push(t.name!);
       }
-      return names.filter((n) => n.startsWith(prefix)).sort();
+      // Only a standalone ne matches the unrelated tables other tests create.
+      return (onlyPrefixed ? names.filter((n) => n.startsWith(prefix)) : names).sort();
     };
 
     assert.deepStrictEqual(await list(`TableName eq '${prefix}b'`), [`${prefix}B`]);
@@ -231,11 +232,12 @@ describe("table APIs test", () => {
       [`${prefix}B`, `${prefix}a`].sort()
     );
     // Mixed-case or filter from #2953: Azurite intentionally returns both tables.
-    assert.deepStrictEqual(
+    // Azure has been reported to omit matches here, so only check this against Azurite.
+    if (testLocalAzuriteInstance) assert.deepStrictEqual(
       await list(`TableName eq '${prefix}B' or TableName eq '${prefix}a'`),
       [`${prefix}B`, `${prefix}a`].sort()
     );
-    assert.deepStrictEqual(await list(`TableName ne '${prefix}B'`), [`${prefix}a`]);
+    assert.deepStrictEqual(await list(`TableName ne '${prefix}B'`, true), [`${prefix}a`]);
     assert.deepStrictEqual(
       await list(`TableName eq '${prefix}a' and TableName ne '${prefix}A'`),
       []

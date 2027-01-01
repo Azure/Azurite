@@ -73,6 +73,16 @@ describe("Query Interpreter", () => {
         name: "PartitionKey equality (doesn't match)",
         originalQuery: "PartitionKey eq 'testPartition2'",
         expectedResult: false
+      },
+      {
+        name: "PartitionKey equality is case-sensitive",
+        originalQuery: "PartitionKey eq 'TESTPARTITION'",
+        expectedResult: false
+      },
+      {
+        name: "PartitionKey inequality is case-sensitive",
+        originalQuery: "PartitionKey ne 'TESTPARTITION'",
+        expectedResult: true
       }
     ]);
 
