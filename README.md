@@ -459,6 +459,8 @@ Optional. By default Azurite will apply strict mode. Strict mode will block unsu
 --loose
 ```
 
+Azurite does not decode structured Blob request bodies. Strict mode rejects requests with `x-ms-structured-body`. Avoid sending this header in loose mode because the message framing can be stored as blob data.
+
 ### Certificate Configuration (HTTPS)
 
 Optional. By default Azurite will listen on HTTP protocol. Provide a PEM or PFX certificate file path to enable HTTPS mode:

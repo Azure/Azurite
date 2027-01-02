@@ -8,6 +8,10 @@ General:
 
 - Fixed CLI version reporting in standalone executables by using bundled package metadata instead of discovering the main module at runtime.
 
+Blob:
+
+- Reject requests with `x-ms-structured-body` in strict mode to prevent storing message framing as blob data. (issue #2951)
+
 ## 2026.11 Version 3.38.0
 
 General:
