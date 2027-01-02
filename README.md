@@ -92,13 +92,13 @@ Compared to V2, Azurite V3 implements a new architecture leveraging code generat
   - Opt-in, per-account [Blob Versioning](#use-blob-versioning) with Loki metadata storage
   - Put Blob From URL and Put Block From URL within the same Azurite instance, including bearer source authorization
   - CRC-64/NVME transactional checksum validation for Put Blob, Put Block, Append Block, and Put Page
-- Queue storage features align with Azure Storage API version 2026-06-06 (Refer to support matrix section below)
+- Queue storage accepts Azure Storage API version 2026-10-06 (Refer to support matrix section below)
   - SharedKey/Account SAS/Service SAS/OAuth
   - Get/Set Queue Service Properties
   - Preflight Request
   - Create/List/Delete Queues
   - Put/Get/Peek/Update/Delete/Clear Messages
-- Table storage features align with Azure Storage API version 2026-06-06 (Refer to support matrix section below)
+- Table storage accepts Azure Storage API version 2026-10-06 (Refer to support matrix section below)
   - SharedKey/Account SAS/Service SAS/OAuth
   - Create/List/Delete Tables
   - Insert/Update/Query/Delete Table Entities
@@ -1175,7 +1175,7 @@ Legacy Azurite V2 supports Azure Storage Blob, Queue and Table services.
 Azurite V3 currently only supports Azure Storage blob service. Queue service is supported after V3.2.0-preview.
 Table service support is currently under discussion.
 
-Azurite V3 supports features through Azure Storage API version 2026-10-06 for Blob, and 2026-06-06 for Queue and Table, and aims to maintain parity with the latest API versions more frequently than legacy Azurite V2.
+Azurite V3 accepts Azure Storage API versions through 2026-10-06 for Blob, Queue and Table. See the service-specific feature lists below for supported operations.
 
 ## TypeScript Server Code Generator
 
@@ -1275,7 +1275,7 @@ Detailed support matrix:
   - SAS URIs for Blob Versions
   - List Blobs `include=deletedwithversions` (accepted but ignored)
 
-Latest version supports **2026-06-06** API version **queue** service.
+The **queue** service accepts API version **2026-10-06**.
 Detailed support matrix:
 
 - Supported Vertical Features
@@ -1304,7 +1304,7 @@ Detailed support matrix:
 - Following features or REST APIs are NOT supported or limited supported in this release (will support more features per customers feedback in future releases)
   - SharedKey Lite
 
-Latest version supports **2026-06-06** API version **table** service (preview).
+The **table** service (preview) accepts API version **2026-10-06**.
 Detailed support matrix:
 
 - Supported Vertical Features

@@ -6,6 +6,7 @@
 
 General:
 
+- Updated the default Queue and Table API version to `2026-10-06` and added it to the supported versions. (issue #2933)
 - Fixed CLI version reporting in standalone executables by using bundled package metadata instead of discovering the main module at runtime.
 
 ## 2026.11 Version 3.38.0
