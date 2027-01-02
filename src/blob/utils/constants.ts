@@ -64,6 +64,7 @@ export const HeaderConstants = {
   X_MS_TAGS: "x-ms-tags",
   X_MS_COPY_SOURCE_TAG_OPTION: "x-ms-copy-source-tag-option",
   X_MS_RANGE_GET_CONTENT_CRC64: "x-ms-range-get-content-crc64",
+  X_MS_STRUCTURED_BODY: "x-ms-structured-body",
   X_MS_ENCRYPTION_KEY: "x-ms-encryption-key",
   X_MS_ENCRYPTION_KEY_SHA256: "x-ms-encryption-key-sha256",
   X_MS_ENCRYPTION_ALGORITHM: "x-ms-encryption-algorithm",
